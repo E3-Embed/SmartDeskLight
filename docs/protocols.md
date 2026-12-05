@@ -12,12 +12,13 @@ struct แบบ packed นิยามไว้ใน [`firmware/common/message
 
 ### Heartbeat ของโหนด (`SDL_MSG_SYS`)
 
-นอกจาก telemetry ค่าที่วัดได้ (ประมาณทุก 1 วินาที) โหนดส่ง heartbeat สถานะระบบทุก 2 วินาที
+ESP-NOW ใช้ `SDL_PROTO_VERSION = 2` ให้แฟลช Gateway และ Sensor Node ด้วยโค้ดรุ่นเดียวกัน
+นอกจาก telemetry ค่าที่วัดได้ (ประมาณทุก 1 วินาที) โหนดส่ง heartbeat สถานะระบบและ PIR ทุก 2 วินาที
 แพ็กเก็ตนี้ใช้เส้นทาง ACK/ส่งซ้ำชุดเดียวกับ telemetry และใช้เป็น probe ค้นหาช่องสัญญาณด้วย
 
 ```c
 { version, type, node_id, seq, ts_ms, uptime_s, free_heap, min_free_heap,
-  tx_attempts, tx_acked, reset_reason, channel, temp_cdeg }
+  tx_attempts, tx_acked, reset_reason, channel, temp_cdeg, pir_present }
 ```
 
 - โหนดไม่ต้องตั้ง MAC หรือช่อง Wi-Fi ของเกตเวย์ล่วงหน้า: ตอนบูตจะยิง probe แบบ broadcast
@@ -33,6 +34,7 @@ struct แบบ packed นิยามไว้ใน [`firmware/common/message
   และต่างกันในแต่ละชิป จึงใช้ดูแนวโน้ม/ความร้อนสะสมในกล่องปิด มากกว่าวัดอุณหภูมิจริง
 - เกตเวย์เก็บ heartbeat แยกจาก `lastSeenMs` ของ telemetry เพื่อไม่ให้ "โหนดยังอยู่แต่ยังไม่มีค่า lux"
   ถูกตีความเป็นข้อมูลเซนเซอร์สด (ControlTask จะยังถือว่าโหนด stale และไม่ปิดลูปควบคุม)
+- `pir_present` เป็น 1 เมื่อ PIR ตรวจพบการเคลื่อนไหวหรืออยู่ในช่วงค้างสถานะ heartbeat ยังส่งเมื่ออ่านค่าแสงไม่ได้
 
 ## เกตเวย์ ↔ EMQX (self-hosted) · MQTTS (พอร์ต 8883 ผ่าน NPMplus)
 
@@ -101,9 +103,10 @@ snapshot บน `@msg/sdl/gw/state`:
 
 `ts` เป็น epoch วินาทีของเกตเวย์ (0 จนกว่า NTP จะ sync) — ใช้จัดลำดับ/คำนวณอายุข้อมูลได้
 
-`presence` มาจาก PIR **หรือ** VL53L0X (ระยะใกล้กว่า `cfg::kPresenceDistanceMm`): PIR ยืนยันด้วย
-สัญญาณ HIGH ต่อเนื่องและถือค้าง 30 วินาที ส่วนระยะยืนยันสองรอบและถือค้าง 10 วินาที เพื่อไม่ให้มือ
-หรือหนังสือที่ตัดลำแสงทำให้สถานะกระพริบ `presence_src` บอกว่าแหล่งใดเป็นผู้ยืนยัน (`pir`, `tof`,
+`presence` มาจาก PIR ของ Sensor Node หลักหรือ VL53L0X ของ Gateway
+โหนดรอ PIR อุ่นเครื่อง 30 วินาที ยืนยันสัญญาณ HIGH ต่อเนื่อง 400 ms แล้วค้างสถานะ 30 วินาทีหลังยืนยันครั้งล่าสุด
+Gateway ใช้สถานะ PIR จาก heartbeat ที่ได้รับในช่วง 10 วินาทีล่าสุด ส่วน VL53L0X ยืนยันว่าเป้าอยู่ในระยะ
+`cfg::kPresenceDistanceMm` แล้วค้างสถานะ 10 วินาที `presence_src` บอกว่าแหล่งใดเป็นผู้ยืนยัน (`pir`, `tof`,
 `pir+tof`, `none`) `dist_ok=0` หมายถึงยังไม่มีเป้าที่วัดได้ (ค่า `dist_mm` เป็น 0) ไม่ใช่ระยะ 0 mm
 `tof_ok`/`ina_ok` เป็น 0 เมื่อเซนเซอร์ไม่ตอบและกำลังพยายาม re-init — เกตเวย์ลองใหม่ทุก 5 วินาที
 

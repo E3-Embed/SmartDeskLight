@@ -14,8 +14,7 @@ constexpr uint8_t kPinStatusLed = 48;
 constexpr uint8_t kStatusLedBrightness = 2;  // the on-board pixel is blinding at full power
 
 // I2C for the BH1750 (0x23) and TCS34725 (0x29). On the S3, GPIO 22-25 do not exist and
-// 26-32 belong to the in-package flash, so the old 21/22 wiring cannot be used — these
-// mirror the gateway's bus pins. Update both if you wire the sensors elsewhere.
+// 26-32 belong to the in-package flash.
 constexpr int kPinSda = 8;
 constexpr int kPinScl = 9;
 
@@ -27,8 +26,13 @@ constexpr int kPinScl = 9;
 constexpr int kPinTcsSda = 10;
 constexpr int kPinTcsScl = 11;
 
-// Health heartbeat period. Readings go out at kSensorPeriodMs; the heartbeat stays slower
-// because it only exists to prove the link and report health.
+// HC-SR501 on this node. Confirm HIGH and hold through the module's retrigger gap.
+constexpr int kPinPir = 14;
+constexpr uint32_t kPirWarmupMs = 30000;
+constexpr uint32_t kPirConfirmMs = 400;
+constexpr uint32_t kPirHoldMs = 30000;
+
+// Health and PIR heartbeat, independent of the light readings.
 constexpr uint32_t kHeartbeatMs = 2000;
 
 // One reading set (BH1750 + TCS34725) per second, sent as SdlTelemetry.

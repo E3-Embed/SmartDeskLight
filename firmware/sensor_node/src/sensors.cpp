@@ -8,6 +8,17 @@
 
 namespace sensors {
 namespace {
+
+struct PirState {
+  uint32_t startedMs = 0;
+  uint32_t highSinceMs = 0;
+  uint32_t lastConfirmedMs = 0;
+  bool warmedUp = false;
+  bool high = false;
+  bool present = false;
+};
+
+PirState pir;
 constexpr uint8_t kAddrBh1750 = 0x23;
 constexpr uint8_t kAddrTcs34725 = 0x29;
 constexpr uint16_t kBusTimeoutMs = 5;
@@ -162,6 +173,9 @@ bool readTcs34725(SensorSample &out) {
 }  // namespace
 
 void begin() {
+  pinMode(nodecfg::kPinPir, INPUT_PULLDOWN);
+  pir = PirState{};
+  pir.startedMs = millis();
   bhConfigured = false;
   tcsPhase = TcsPhase::Off;
   Wire.begin(nodecfg::kPinSda, nodecfg::kPinScl);
@@ -171,6 +185,23 @@ void begin() {
     Wire1.setTimeOut(kBusTimeoutMs);
   }
   reportPresence();
+}
+
+bool readPir() {
+  const uint32_t now = millis();
+  if (!pir.warmedUp && now - pir.startedMs < nodecfg::kPirWarmupMs) return false;
+  pir.warmedUp = true;
+
+  const bool high = digitalRead(nodecfg::kPinPir) == HIGH;
+  if (high && !pir.high) pir.highSinceMs = now;
+  pir.high = high;
+  if (high && now - pir.highSinceMs >= nodecfg::kPirConfirmMs) {
+    pir.lastConfirmedMs = now;
+    pir.present = true;
+  } else if (pir.present && now - pir.lastConfirmedMs > nodecfg::kPirHoldMs) {
+    pir.present = false;
+  }
+  return pir.present;
 }
 
 void reportPresence() {

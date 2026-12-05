@@ -2,12 +2,11 @@
 //
 // Both firmwares include this file, so any change here is a wire-format change: bump
 // SDL_PROTO_VERSION and reflash node and gateway together. The gateway also learns a packet's
-// type from its header, and falls back on the length — the static_asserts at the bottom keep
-// the three sizes distinct so a length check can never confuse two message types.
+// type from its header and validates the corresponding length.
 #pragma once
 #include <stdint.h>
 
-#define SDL_PROTO_VERSION 1
+#define SDL_PROTO_VERSION 2
 #define SDL_MAX_RETRY     3
 #define SDL_ACK_TIMEOUT_MS 100
 
@@ -37,8 +36,7 @@ typedef struct __attribute__((packed)) {
   uint32_t seq;         // seq being acknowledged
 } SdlAck;
 
-// Node -> Gateway: health heartbeat. Needs no sensor, so the link can be brought up and
-// exercised before the BH1750/TCS34725 drivers exist. Same ACK/retry path as telemetry.
+// Node -> Gateway: health and presence heartbeat. It is also sent without I2C readings.
 //
 // The node also uses this packet as its channel probe: it is broadcast on every 2.4 GHz
 // channel until the gateway answers, which is how the link finds the access point's
@@ -57,13 +55,14 @@ typedef struct __attribute__((packed)) {
   uint8_t  reset_reason;   // esp_reset_reason_t on the node
   uint8_t  channel;        // Wi-Fi channel the node is using
   int16_t  temp_cdeg;      // SoC temperature in 0.1 C (internal sensor; coarse, relative only)
+  uint8_t  pir_present;   // 1 while the node's PIR confirms motion or holds presence
 } SdlSysStatus;
 
 // Wire sizes, checked at compile time on both firmwares. If one of these fires, you changed a
 // packet: bump SDL_PROTO_VERSION and update the matching static_assert — do not just relax it,
 // because an older peer will otherwise parse your fields into the wrong places.
 static_assert(sizeof(SdlTelemetry) == 25, "SdlTelemetry wire size changed");
-static_assert(sizeof(SdlSysStatus) == 35, "SdlSysStatus wire size changed");
+static_assert(sizeof(SdlSysStatus) == 36, "SdlSysStatus wire size changed");
 static_assert(sizeof(SdlAck) == 7, "SdlAck wire size changed");
 // The gateway dispatches on the header's type byte and validates the length; these guard the
 // case where a future field makes two message types the same size and a length check becomes

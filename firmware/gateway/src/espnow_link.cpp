@@ -121,6 +121,7 @@ void updateNodeSys(const SdlSysStatus &pkt) {
     if (!slot) return;
     slot->sysSeen = true;
     slot->lastSysMs = millis();
+    slot->pirPresent = pkt.pir_present == 1;
     slot->uptimeS = pkt.uptime_s;
     slot->freeHeap = pkt.free_heap;
     slot->minFreeHeap = pkt.min_free_heap;

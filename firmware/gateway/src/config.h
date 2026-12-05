@@ -9,14 +9,13 @@ namespace cfg {
 // ESP32-S3 (DevKitC-1 N8): GPIO 22-25 do not exist, 26-32 are the in-package SPI flash,
 // 19/20 are USB, 43/44 are UART0. Valid and free: 1-18, 21, 33-42, 47, 48 (33-37 only
 // when the module has no PSRAM — the N8 has none).
-constexpr int kPinSda = 8;
+constexpr int kPinSda = 10;
 constexpr int kPinScl = 9;
-constexpr int kPinPir = 14;          // GPIO 33-37 are reserved by octal PSRAM on the N16R8 module
 constexpr int kPinStopButton = 4;    // INPUT_PULLUP, active low
 // Servos must stay inside 1-21/35-45/47-48: ESP32Servo enforces that list and attach()
 // silently fails outside it.
-constexpr int kPinServo[3] = {15, 16, 17};  // 0 = diffuser, 1 = ND, 2 = warm/CTO
-constexpr int kPinLedPwm = 18;       // HIGH/PWM input of the LED MOSFET module
+constexpr int kPinServo[3] = {16, 18, 17};  // 0 = diffuser, 1 = ND, 2 = warm/CTO
+constexpr int kPinLedPwm = 15;       // HIGH/PWM input of the CM070 MOSFET module
 constexpr int kPinStatusLed = 2;     // external status LED; the on-board WS2812 is GPIO48
 constexpr int kPinRgbLed = 48;       // ESP32-S3-DevKitC-1 on-board WS2812 (single pixel)
 
@@ -29,7 +28,7 @@ constexpr uint32_t kServoSettleMs = 700;        // detach after this long (move 
 constexpr uint32_t kServoMinIntervalMs = 10000; // rate limit: at most one filter change per 10 s
 
 // ---------------------------------------------------------------- LED PWM
-constexpr uint32_t kLedPwmFreqHz = 1000;  // Below the XY-GMOS 2.5 kHz PWM limit
+constexpr uint32_t kLedPwmFreqHz = 1000;
 constexpr uint8_t kLedPwmBits = 8;   // duty 0..255
 constexpr uint8_t kSafePwm = 128;    // "LED at medium" in the safe state
 
@@ -48,13 +47,10 @@ constexpr int kFeedbackHistory = 5;
 constexpr float kFeedbackStep = 0.15f;   // "too bright / too dim" changes target by 15 %
 
 // ---------------------------------------------------------------- gateway sensors
-// PIR and VL53L0X both feed presence; INA219 measures the lamp's own power.
+// Presence combines local VL53L0X with PIR status from the primary node's heartbeat.
 constexpr uint32_t kSensorPeriodMs = 200;      // SensorTask cadence
 constexpr uint32_t kSensorRetryMs = 5000;      // re-init a missing/stuck sensor this often
 constexpr uint8_t kSensorFailLimit = 10;       // consecutive failed reads -> mark it missing
-constexpr uint32_t kPirWarmupMs = 30000;       // HC-SR501 needs 30-60 s to settle after power-up
-constexpr uint32_t kPirConfirmMs = 400;        // HIGH for this long = real motion, not a glitch
-constexpr uint32_t kPirHoldMs = 30000;         // bridge the module's own retrigger dead time
 // Mount the VL53L0X pointing down at the chair/desk. Calibrate this on the bench: it must
 // sit clearly below the empty-desk distance and above a seated person's head. The default
 // is deliberately conservative (PIR is the primary detector) so an empty desk is not read
@@ -66,7 +62,7 @@ constexpr uint32_t kDistanceHoldMs = 10000;     // a hand or book crossing the b
 constexpr float kInaShuntOhms = 0.1f;           // shunt on the common INA219 breakout
 constexpr float kInaMaxCurrentA = 2.0f;         // sets Current_LSB / calibration
 constexpr uint32_t kEnergyDtMaxMs = 1000;       // clamp gaps after a blocking sensor init
-// Bench debugging: log PIR edges and a 1 s presence and INA219 summary to Serial.
+// Bench debugging: log a 1 s presence and INA219 summary to Serial.
 constexpr bool kSensorDebug = true;
 constexpr uint32_t kSensorDebugPeriodMs = 1000;
 

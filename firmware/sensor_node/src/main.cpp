@@ -1,8 +1,7 @@
 // SmartDeskLight — Sensor Node (ESP32-S3 DevKitC-1)
 //
 // Links to the gateway over ESP-NOW and sends two streams on the same ACK/retry path (E4):
-//   SDL_MSG_SYS       health heartbeat every kHeartbeatMs — proves the link, reports uptime,
-//                     heap, reset reason, channel, SoC temperature and the TX success ratio
+//   SDL_MSG_SYS       health and PIR heartbeat every kHeartbeatMs — also used to find the link
 //   SDL_MSG_TELEMETRY one reading set every kSensorPeriodMs — lux and RGBC from the I2C
 //                     sensors behind the seam in sensors.h
 //
@@ -123,6 +122,7 @@ static SdlSysStatus buildHeartbeat(uint32_t seq) {
   // Internal sensor: absolute values are offset and vary per chip, but the trend tracks the
   // die temperature, which is what tells you the node is cooking in a closed enclosure.
   p.temp_cdeg = static_cast<int16_t>(lroundf(temperatureRead() * 10.0f));
+  p.pir_present = sensors::readPir();
   return p;
 }
 
@@ -154,6 +154,7 @@ static bool sendAndWait(const uint8_t *dst, const void *pkt, size_t len, uint32_
     gTxAttempts++;
     const uint32_t t0 = millis();
     while (millis() - t0 < timeoutMs) {
+      sensors::readPir();  // keep sampling during retries and channel scans
       if (takeAck(seq, expectSrc, outAck)) {
         gTxAcked++;
         return true;  // a retry that is answered late still counts as delivered
@@ -175,8 +176,9 @@ static void printStatus(uint32_t now) {
                   gGatewayMac[1], gGatewayMac[2], gGatewayMac[3], gGatewayMac[4],
                   gGatewayMac[5]);
   }
-  Serial.printf(" bh1750=%u tcs=%u tx=%lu/%lu misses=%lu\n",
+  Serial.printf(" bh1750=%u tcs=%u pir=%u tx=%lu/%lu misses=%lu\n",
                 sensors::lightSensorPresent() ? 1 : 0, sensors::colorSensorPresent() ? 1 : 0,
+                sensors::readPir() ? 1 : 0,
                 static_cast<unsigned long>(gTxAttempts),
                 static_cast<unsigned long>(gTxAcked),
                 static_cast<unsigned long>(gSensorMisses));
@@ -248,6 +250,7 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  sensors::readPir();
 
   // Report independently of the gateway, including after USB serial reconnects.
   if (now - gLastPresenceReportMs >= kPresenceReportPeriodMs) {
@@ -293,8 +296,7 @@ void loop() {
     }
   }
 
-  // ---- heartbeat, on its own cadence. It owns the link LED: readings may fail without
-  // making the link itself look broken.
+  // ---- health and PIR heartbeat, independent of the I2C readings.
   if (now - gLastHeartbeatMs >= nodecfg::kHeartbeatMs) {
     gLastHeartbeatMs = now;
     SdlSysStatus pkt = buildHeartbeat(++gSeq);

@@ -3,7 +3,7 @@
 // FreeRTOS tasks (E1), highest priority first:
 //   ControlTask   P4  core 1  safety + closed-loop control of filters and LED      control.cpp
 //   EspNowRxTask  P3  core 1  drain ESP-NOW packets, de-duplicate, node table      espnow_link.cpp
-//   SensorTask    P2  core 1  VL53L0X, PIR, INA219 (own driver, E8)              sensors.cpp
+//   SensorTask    P2  core 1  VL53L0X, remote PIR, INA219 (own driver, E8)       sensors.cpp
 //   CloudTask     P1  core 0  MQTTS (E5), store-and-forward (E4), AI, alerts       cloud.cpp
 //   StatusLedTask P1  core 1  on-board WS2812 link/safety indication            status_led.cpp
 // The stop button is an interrupt (E2): the ISR only posts an event to ControlTask.

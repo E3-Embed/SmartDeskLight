@@ -10,7 +10,7 @@
 |---|:-:|:-:|---|---|
 | `ControlTask` | 4 | 1 | `src/control.cpp` | เหตุการณ์ปุ่มหยุด, สถานะปลอดภัย, ควบคุมแบบวงปิดจาก lux ที่วัดได้ (ฟิลเตอร์ + PWM) |
 | `EspNowRxTask` | 3 | 1 | `src/espnow_link.cpp` | ดึงแพ็กเก็ต ESP-NOW, ตัดแพ็กเก็ตซ้ำด้วย `(node_id, seq)`, ตารางโหนด |
-| `SensorTask` | 2 | 1 | `src/sensors.cpp` | อ่านระยะ VL53L0X และ PIR (รวมเป็น presence แบบ PIR หรือระยะใกล้) และกำลังไฟจาก INA219 ทุก 200 ms; re-init เซนเซอร์ที่หลุดทุก 5 วินาที |
+| `SensorTask` | 2 | 1 | `src/sensors.cpp` | อ่าน VL53L0X และ INA219 ทุก 200 ms รวมผลระยะกับ PIR ที่ส่งมาใน heartbeat ของโหนดหลัก และเริ่มเซนเซอร์ที่หลุดใหม่ทุก 5 วินาที |
 | `CloudTask` | 1 | 0 | `src/cloud.cpp` | Wi-Fi, MQTTS, เก็บแล้วส่งต่อ, state snapshot, คำสั่ง, AI, การแจ้งเตือน |
 | `StatusLedTask` | 1 | 1 | `src/status_led.cpp` | LED RGB บนบอร์ด (WS2812 GPIO48): ขาวกะพริบครั้งเดียว=บูต, ขาวค่อยๆ สว่าง=กำลังต่อ Wi-Fi, แดง=ต่อ Wi-Fi ไม่ได้, ฟ้า=รอ NTP, เหลือง=รอ MQTT, ม่วงแดง=โหนดเงียบ, ม่วง=โหนดยังอยู่แต่ยังไม่มีค่าที่วัดได้, เขียว=ปกติ, น้ำเงิน=สถานะปลอดภัย |
 | `loop()` | 1 | 1 | `src/main.cpp` | LED สถานะภายนอก GPIO2 (ติดค้าง = เชื่อมคลาวด์ได้, กะพริบ = ออฟไลน์) |
@@ -22,7 +22,7 @@
 | กลไก | จาก → ไป | ข้อมูลที่ส่ง |
 |---|---|---|
 | คิว `qTelemetry` | callback ของ ESP-NOW → EspNowRxTask | แพ็กเก็ต `SdlTelemetry` |
-| คิว `qNodeSys` | callback ของ ESP-NOW → EspNowRxTask | heartbeat `SdlSysStatus` |
+| คิว `qNodeSys` | callback ของ ESP-NOW → EspNowRxTask | heartbeat `SdlSysStatus` พร้อมสถานะ PIR |
 | คิว `qCloud` | EspNowRxTask → CloudTask | ค่าที่อ่านใหม่ + เวลาที่ได้รับ |
 | คิว `qCloudSys` | EspNowRxTask → CloudTask | heartbeat ของโหนด + เวลาที่ได้รับ |
 | คิว `qControl` | ISR ปุ่มหยุด, CloudTask → ControlTask | หยุด, โหมด, feedback, โปรไฟล์ใหม่จาก AI |
@@ -107,7 +107,7 @@ AI เสนอแค่ `target_lux`, `target_cct` และชุดฟิล�
 
 - **อัตราการส่งแพ็กเก็ตสำเร็จ:** `tx_acked / tx_attempts` จาก heartbeat ของโหนด (นับรวมการส่งซ้ำ) — แม่นกว่า `n1_rx / n1_seq` เพราะ `seq` เป็นตัวนับร่วมของทุกชนิดแพ็กเก็ต ไม่ได้นับเฉพาะ telemetry
 - **Uptime:** `uptime_s`; **กำลังไฟแต่ละโหมด:** `power_<mode>_mW` (กำลังเฉลี่ยจากพลังงานที่อินทิเกรต) คู่กับ `energy_<mode>_Wh`; ค่า `lamp_mW` คือกำลังขณะนั้นและ `energy_Wh` คือพลังงานสะสมตั้งแต่บูต
-- **Presence:** `presence` (PIR หรือ VL53L0X) และ `presence_src` (`pir`, `tof`, `pir+tof`, `none`); `dist_ok=0` แปลว่ายังไม่มีเป้าวัดได้ ไม่ใช่ระยะ 0 mm
+- **Presence** รวม PIR จาก heartbeat ของโหนดหลักในช่วง 10 วินาทีล่าสุดกับ VL53L0X บนเกตเวย์ ค่า `presence_src` เป็น `pir`, `tof`, `pir+tof` หรือ `none` ส่วน `dist_ok=0` แปลว่ายังไม่มีเป้าวัดได้
 - **สุขภาพเซนเซอร์:** `tof_ok` / `ina_ok` เป็น 0 เมื่อเซนเซอร์ไม่ตอบ; SensorTask ลอง re-init ทุก 5 วินาทีและแจ้งเตือนเมื่อหลุด/กลับมา
 - **เก็บแล้วส่งต่อ:** `buffered` เพิ่มขึ้นขณะออฟไลน์ และลดลงเหลือ 0 หลังเชื่อมต่อได้อีกครั้ง ส่วน `dropped` ต้องเป็น 0 เมื่อขาดการเชื่อมต่อไม่เกินราว 5 นาที
 

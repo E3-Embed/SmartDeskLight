@@ -44,6 +44,7 @@ struct NodeState {
   // purpose: a node that is alive but has no sensor data must not look like fresh lux.
   bool sysSeen = false;
   uint32_t lastSysMs = 0;
+  bool pirPresent = false;  // filtered presence from the last heartbeat
   uint32_t uptimeS = 0;
   uint32_t freeHeap = 0;
   uint32_t minFreeHeap = 0;
@@ -54,7 +55,7 @@ struct NodeState {
   int16_t tempCdeg = 0;     // SoC temperature as reported by the node, 0.1 C units
 };
 
-// Which local sensor currently sees someone. Stored as bits so the cloud can say "both".
+// Which sensor currently sees someone. Stored as bits so the cloud can say "both".
 enum PresenceSource : uint8_t {
   kPresencePir = 1u << 0,
   kPresenceToF = 1u << 1,
