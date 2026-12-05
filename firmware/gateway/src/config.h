@@ -16,7 +16,7 @@ constexpr int kPinStopButton = 4;    // INPUT_PULLUP, active low
 // Servos must stay inside 1-21/35-45/47-48: ESP32Servo enforces that list and attach()
 // silently fails outside it.
 constexpr int kPinServo[3] = {15, 16, 17};  // 0 = diffuser, 1 = ND, 2 = warm/CTO
-constexpr int kPinLedPwm = 18;       // dimming input of the constant-current LED driver
+constexpr int kPinLedPwm = 18;       // HIGH/PWM input of the LED MOSFET module
 constexpr int kPinStatusLed = 2;     // external status LED; the on-board WS2812 is GPIO48
 constexpr int kPinRgbLed = 48;       // ESP32-S3-DevKitC-1 on-board WS2812 (single pixel)
 
@@ -29,7 +29,7 @@ constexpr uint32_t kServoSettleMs = 700;        // detach after this long (move 
 constexpr uint32_t kServoMinIntervalMs = 10000; // rate limit: at most one filter change per 10 s
 
 // ---------------------------------------------------------------- LED PWM
-constexpr uint32_t kLedPwmFreqHz = 5000;
+constexpr uint32_t kLedPwmFreqHz = 1000;  // Below the XY-GMOS 2.5 kHz PWM limit
 constexpr uint8_t kLedPwmBits = 8;   // duty 0..255
 constexpr uint8_t kSafePwm = 128;    // "LED at medium" in the safe state
 
@@ -66,8 +66,7 @@ constexpr uint32_t kDistanceHoldMs = 10000;     // a hand or book crossing the b
 constexpr float kInaShuntOhms = 0.1f;           // shunt on the common INA219 breakout
 constexpr float kInaMaxCurrentA = 2.0f;         // sets Current_LSB / calibration
 constexpr uint32_t kEnergyDtMaxMs = 1000;       // clamp gaps after a blocking sensor init
-// Bench debugging: log the raw PIR level, every edge, and a 1 s presence summary to Serial.
-// Set false for a normal build — the log is 1 line/s and not useful once the threshold is set.
+// Bench debugging: log PIR edges and a 1 s presence and INA219 summary to Serial.
 constexpr bool kSensorDebug = true;
 constexpr uint32_t kSensorDebugPeriodMs = 1000;
 

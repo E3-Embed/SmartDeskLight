@@ -250,6 +250,11 @@ void task(void *) {
                     static_cast<unsigned long>(pirHighLatch ? now - pirHighSinceMs : 0),
                     distOk ? 1 : 0, static_cast<unsigned>(mm), presence ? 1 : 0,
                     presenceSourceName(presenceSrc));
+      if (inaOk) {
+        Serial.printf("[ina219] %.3f V %.1f mA %.1f mW\n", v, ma, mw);
+      } else {
+        Serial.println("[ina219] no valid reading");
+      }
     }
 
     uint32_t dt = now - lastEnergyMs;
