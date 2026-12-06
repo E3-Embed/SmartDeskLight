@@ -1,14 +1,17 @@
 // Shared message format: Sensor Node <-> Gateway over ESP-NOW
 //
-// Both firmwares include this file, so any change here is a wire-format change: bump
-// SDL_PROTO_VERSION and reflash node and gateway together. The gateway also learns a packet's
-// type from its header and validates the corresponding length.
+// Bump SDL_PROTO_VERSION and reflash both firmwares together if a packet layout changes.
+// The gateway reads the packet type from its header and validates the corresponding length.
 #pragma once
+#include <cmath>
 #include <stdint.h>
 
 #define SDL_PROTO_VERSION 2
 #define SDL_MAX_RETRY     3
 #define SDL_ACK_TIMEOUT_MS 100
+
+// Zero is a valid dark reading. A missing or invalid sample must not enter the control loop.
+inline bool sdlValidLux(float lux) { return std::isfinite(lux) && lux >= 0.0f; }
 
 enum SdlMsgType : uint8_t {
   SDL_MSG_TELEMETRY = 1,

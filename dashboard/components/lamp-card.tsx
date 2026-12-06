@@ -22,9 +22,9 @@ import {
 } from "./ui";
 
 const FILTERS = [
-  { key: "diffuser", th: "กระจายแสง", en: "Diffuser" },
-  { key: "nd", th: "ลดแสง", en: "ND" },
-  { key: "warm", th: "อุ่นสี", en: "Warm" },
+  { key: "diffuser", th: "กระจายแสง", en: "Soft diffuser" },
+  { key: "nd", th: "ลดแสง", en: "Glare shield" },
+  { key: "warm", th: "อุ่นสี", en: "Warm filter" },
 ] as const;
 
 const PRESENCE_SOURCE_LABEL: Record<NonNullable<Derived["presenceSource"]>, string> = {

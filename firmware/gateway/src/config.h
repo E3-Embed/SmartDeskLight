@@ -12,19 +12,27 @@ namespace cfg {
 constexpr int kPinSda = 10;
 constexpr int kPinScl = 9;
 constexpr int kPinStopButton = 4;    // INPUT_PULLUP, active low
-// Servos must stay inside 1-21/35-45/47-48: ESP32Servo enforces that list and attach()
-// silently fails outside it.
 constexpr int kPinServo[3] = {16, 18, 17};  // 0 = diffuser, 1 = ND, 2 = warm/CTO
 constexpr int kPinLedPwm = 15;       // HIGH/PWM input of the CM070 MOSFET module
 constexpr int kPinStatusLed = 2;     // external status LED; the on-board WS2812 is GPIO48
 constexpr int kPinRgbLed = 48;       // ESP32-S3-DevKitC-1 on-board WS2812 (single pixel)
 
 // ---------------------------------------------------------------- servos / filters
-constexpr int kServoOutDeg = 10;     // filter folded out of the light path
-constexpr int kServoInDeg = 100;     // filter in the light path
-constexpr int kServoMinDeg = 0;      // software limits; mechanical end stops sit just beyond
-constexpr int kServoMaxDeg = 120;
-constexpr uint32_t kServoSettleMs = 700;        // detach after this long (move timeout, no jitter)
+constexpr uint16_t kServoPwmHz = 50;
+constexpr uint8_t kServoPwmBits = 14;
+constexpr uint16_t kServoCenterUs = 1500;
+constexpr uint16_t kServoJogUs = 100;
+constexpr uint16_t kServoCenterApproachUs = kServoCenterUs - kServoJogUs;
+constexpr uint32_t kServoCenterHoldMs = 200;
+constexpr uint16_t kServoStartupStepUs = 2;  // startup approach to 1400 us
+constexpr uint16_t kServoMinUs = 1300;
+constexpr uint16_t kServoMaxUs = 2500;
+constexpr uint16_t kServoStepUs = 10;
+constexpr uint32_t kServoStepMs = 20;
+// All filters use ServoControl's nc (in the light path) and nf (clear of the path).
+constexpr uint16_t kServoInUs = kServoCenterUs;
+constexpr uint16_t kServoOutUs = kServoMaxUs;
+constexpr uint32_t kServoSettleMs = 700;        // stop PWM after holding the final pulse
 constexpr uint32_t kServoMinIntervalMs = 10000; // rate limit: at most one filter change per 10 s
 
 // ---------------------------------------------------------------- LED PWM
@@ -43,6 +51,9 @@ constexpr uint8_t kPrimaryNodeId = 1;    // node whose lux closes the loop
 constexpr uint32_t kNodeStaleMs = 10000; // no packet for 10 s -> sensor fault
 constexpr uint32_t kNodeLostMs = 30000;  // no packet for 30 s -> "node lost" alert
 constexpr uint32_t kPresenceTimeoutMs = 5UL * 60UL * 1000UL;  // dim when nobody is at the desk
+constexpr int kWarmStartHour = 20;
+constexpr int kWarmEndHour = 6;
+constexpr uint32_t kLampOfflineMs = 12000;
 constexpr int kFeedbackHistory = 5;
 constexpr float kFeedbackStep = 0.15f;   // "too bright / too dim" changes target by 15 %
 

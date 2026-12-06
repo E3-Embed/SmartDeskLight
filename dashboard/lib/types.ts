@@ -62,6 +62,9 @@ export interface GatewaySnapshot {
   warm?: number;
   pwm?: number;
   safe?: number;
+  away?: number;
+  sensor_ready?: number;
+  sensor_offline?: number;
   mode?: string;
   target_lux?: number;
   target_cct?: number;
@@ -93,7 +96,16 @@ export interface GatewayTelemetry {
   nodes?: number;
   mode?: string;
   safe?: number;
+  away?: number;
+  sensor_ready?: number;
+  sensor_offline?: number;
   pwm?: number;
+  target_lux?: number;
+  target_cct?: number;
+  ai?: number;
+  diffuser?: number;
+  nd?: number;
+  warm?: number;
   dist_mm?: number;
   dist_ok?: number;
   tof_ok?: number;

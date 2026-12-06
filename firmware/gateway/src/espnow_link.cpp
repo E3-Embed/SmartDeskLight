@@ -93,6 +93,7 @@ app::NodeState *nodeSlot(uint8_t id) {
 
 // Returns true if this packet is new; false if it is a retry we already have.
 bool updateNodeTable(const SdlTelemetry &pkt) {
+  if (!sdlValidLux(pkt.lux)) return false;
   app::StateLock lock;
   app::NodeState *slot = nodeSlot(pkt.node_id);
   if (!slot) return false;

@@ -66,8 +66,9 @@ browser ──SSE /api/stream──▶ Next server ◀── MQTTS 8883 ──�
 
 ### State ที่แดชบอร์ดแยกแยะ
 
-`waiting → stale → fault → emergency → away → adjusting → steady` (เรียงตามลำดับความสำคัญ)
-และ `offline` เมื่อ broker หรือ retained status บอกว่าหลุด
+**Steady** เมื่อ lux อยู่ในช่วง ±7% ของเป้า และ **Adjusting light** เมื่ออยู่นอกช่วง **Away** อิงสถานะ Gateway หลังไม่พบคนต่อเนื่อง 5 นาที **Safety stop** อิงปุ่มบนตัวโคม ส่วน **Sensor offline** อิงการขาดค่า lux ที่ใช้ได้เกิน 10 วินาทีจาก Gateway
+
+**Lamp offline** เมื่อ Dashboard ไม่ได้รับข้อมูลจาก Gateway เกิน 12 วินาที หรือได้รับสถานะหลุดจาก MQTT การขาดข้อมูลอาจเกิดที่ Wi-Fi หรือระหว่าง Gateway กับ broker
 
 ## การตั้งค่า (`.env.local`)
 

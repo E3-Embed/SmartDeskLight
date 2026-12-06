@@ -1,5 +1,5 @@
 // AI component (M4): asks an LLM for a lighting profile over HTTPS.
-// The answer is only a suggestion: ControlTask clamps it (control::sanitize) and the
+// The answer is only a suggestion: ControlTask clamps it and the
 // closed loop on measured lux decides the final PWM.
 #pragma once
 #include "app.h"
@@ -18,6 +18,8 @@ struct Context {
   int8_t feedback[cfg::kFeedbackHistory];
   uint8_t feedbackCount;
 };
+
+bool enabled();
 
 // Blocking HTTPS call (a few seconds). Returns false on any network / parse error;
 // the caller then keeps the rule-based profile.

@@ -282,7 +282,7 @@ void loop() {
   if (now - gLastSensorMs >= nodecfg::kSensorPeriodMs) {
     gLastSensorMs = now;
     SensorSample s;
-    if (sensors::lightSensorPresent() && sensors::read(s) && s.bh1750Ok) {
+    if (sensors::lightSensorPresent() && sensors::read(s) && s.bh1750Ok && sdlValidLux(s.lux)) {
       gSensorMisses = 0;
       SdlTelemetry pkt = buildTelemetry(++gSeq, s);
       const bool acked = sendAndWait(gGatewayMac, &pkt, sizeof(pkt), pkt.seq, 1 + SDL_MAX_RETRY,

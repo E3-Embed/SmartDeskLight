@@ -1,11 +1,19 @@
 #include "control.h"
 
+#include <Preferences.h>
+#include <math.h>
 #include <time.h>
 
 #include "lamp.h"
 
 namespace control {
 namespace {
+
+app::Profile baseProfile;
+bool glareShieldOn = false;
+float brightnessScale[3] = {1.0f, 1.0f, 1.0f};
+Preferences brightnessPreferences;
+bool preferencesReady = false;
 
 float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -17,6 +25,54 @@ int currentHour() {
   return local.tm_hour;
 }
 
+app::Profile ruleProfile(app::Mode mode) {
+  app::Profile p;  // Reading uses 500 lx and the diffuser.
+  if (mode == app::Mode::Coding) {
+    p.targetLux = 300;
+    p.targetCct = 4500;
+    p.filters[lamp::kNd] = true;
+  } else if (mode == app::Mode::Drawing) {
+    p.targetLux = 700;
+    p.targetCct = 5000;
+  }
+  return p;
+}
+
+void selectProfile(const app::Profile &profile) {
+  baseProfile = profile;
+  baseProfile.targetLux = clampf(profile.targetLux, cfg::kMinTargetLux, cfg::kMaxTargetLux);
+  if (profile.targetCct < 2500 || profile.targetCct > 6500) baseProfile.targetCct = 4000;
+  glareShieldOn = profile.filters[lamp::kNd];
+}
+
+float preferredLux(app::Mode mode) {
+  return clampf(baseProfile.targetLux * brightnessScale[static_cast<unsigned>(mode)],
+                cfg::kMinTargetLux, cfg::kMaxTargetLux);
+}
+
+app::Profile activeProfile(app::Mode mode) {
+  app::Profile p = baseProfile;
+  p.targetLux = preferredLux(mode);
+  p.filters[lamp::kNd] = glareShieldOn;
+  const int hour = currentHour();
+  p.filters[lamp::kWarm] = hour >= cfg::kWarmStartHour || hour < cfg::kWarmEndHour;
+  if (p.filters[lamp::kWarm]) p.targetCct = 3000;
+  return p;
+}
+
+void loadBrightnessPreferences() {
+  preferencesReady = brightnessPreferences.begin("light_pref", false);
+  if (!preferencesReady) {
+    Serial.println("[control] Brightness preferences unavailable");
+    return;
+  }
+  for (unsigned i = 0; i < 3; i++) {
+    const float scale = brightnessPreferences.getFloat(app::modeName(static_cast<app::Mode>(i)),
+                                                      1.0f);
+    if (isfinite(scale) && scale > 0.0f) brightnessScale[i] = scale;
+  }
+}
+
 void pushFeedback(int8_t fb) {
   auto &s = app::state;
   for (int i = cfg::kFeedbackHistory - 1; i > 0; i--) s.feedback[i] = s.feedback[i - 1];
@@ -25,6 +81,7 @@ void pushFeedback(int8_t fb) {
 }
 
 struct Readings {
+  bool nodeHasReading;
   bool nodeFresh;
   float lux;
   bool someoneThere;
@@ -32,11 +89,12 @@ struct Readings {
 
 Readings snapshot() {
   app::StateLock lock;
-  Readings r{false, 0, true};
+  Readings r{false, false, 0, true};
   uint32_t now = millis();
   for (const auto &n : app::state.nodes) {
     if (n.used && n.id == cfg::kPrimaryNodeId) {
-      r.nodeFresh = now - n.lastSeenMs < cfg::kNodeStaleMs;
+      r.nodeHasReading = n.received > 0;
+      r.nodeFresh = r.nodeHasReading && now - n.lastSeenMs <= cfg::kNodeStaleMs;
       r.lux = n.lux;
     }
   }
@@ -46,6 +104,53 @@ Readings snapshot() {
   r.someoneThere = l.lastPresenceMs == 0 /* sensor task not up yet */ ||
                    now - l.lastPresenceMs < cfg::kPresenceTimeoutMs;
   return r;
+}
+
+void handleSerialCommand(const char *command, unsigned length) {
+  if (length == 1 && command[0] == 'm') {
+    lamp::printServoStatus();
+    return;
+  }
+  if (length == 1 && command[0] == 'a') {
+    lamp::resumeAutomatic();
+    Serial.println("[lamp] Motor control returned to automatic");
+    return;
+  }
+  if (length != 2 || command[0] < '1' || command[0] > '3' ||
+      (command[1] != 'c' && command[1] != 'f')) {
+    Serial.println("Commands: 1c-3c center, 1f-3f open, m status, a automatic");
+    return;
+  }
+
+  bool safe;
+  {
+    app::StateLock lock;
+    safe = app::state.lamp.safe;
+  }
+  const Readings readings = snapshot();
+  if (safe || (readings.nodeHasReading && !readings.nodeFresh)) {
+    Serial.println("[lamp] Manual motor control unavailable in safe state");
+    return;
+  }
+  lamp::moveServoManually(command[0] - '0', command[1] == 'c');
+}
+
+void serviceSerial() {
+  static char command[2];
+  static unsigned length = 0;
+  // Bound the work so serial input cannot delay servo steps or queued STOP events.
+  for (unsigned i = 0; i < 16; i++) {
+    const int ch = Serial.read();
+    if (ch < 0) return;
+    if (ch == '\r' || ch == '\n') {
+      if (!length) continue;
+      handleSerialCommand(command, length);
+      length = 0;
+      return;
+    }
+    if (length < sizeof(command)) command[length] = static_cast<char>(ch);
+    if (length <= sizeof(command)) length++;
+  }
 }
 
 void handleEvent(const app::ControlEvent &ev) {
@@ -67,30 +172,48 @@ void handleEvent(const app::ControlEvent &ev) {
       break;
     }
     case app::EventType::SetMode: {
-      app::StateLock lock;
-      app::state.mode = ev.mode;
-      app::state.profile = ruleProfile(ev.mode, currentHour());  // respond at once
-      app::requestAiProfile();                                    // refine with AI
+      {
+        app::StateLock lock;
+        app::state.mode = ev.mode;
+      }
+      selectProfile(ruleProfile(ev.mode));
+      app::requestAiProfile();
       Serial.printf("[control] mode -> %s\n", app::modeName(ev.mode));
       break;
     }
     case app::EventType::Feedback: {
-      app::StateLock lock;
-      pushFeedback(ev.feedback);
-      auto &p = app::state.profile;
-      p.targetLux = clampf(p.targetLux * (1.0f - ev.feedback * cfg::kFeedbackStep),
-                           cfg::kMinTargetLux, cfg::kMaxTargetLux);
+      app::Mode mode;
+      {
+        app::StateLock lock;
+        mode = app::state.mode;
+        pushFeedback(ev.feedback);
+      }
+      const float before = preferredLux(mode);
+      const float after = clampf(before * (1.0f - ev.feedback * cfg::kFeedbackStep),
+                                cfg::kMinTargetLux, cfg::kMaxTargetLux);
+      if (after != before) {
+        const float scale = after / baseProfile.targetLux;
+        brightnessScale[static_cast<unsigned>(mode)] = scale;
+        if (preferencesReady && !brightnessPreferences.putFloat(app::modeName(mode), scale)) {
+          Serial.println("[control] Could not save brightness preference");
+        }
+      }
       app::requestAiProfile();
-      Serial.printf("[control] feedback %+d -> target %.0f lux\n", ev.feedback, p.targetLux);
+      Serial.printf("[control] feedback %+d -> target %.0f lux\n", ev.feedback, after);
       break;
     }
     case app::EventType::NewProfile: {
-      app::StateLock lock;
-      app::state.profile = sanitize(ev.profile);
-      Serial.printf("[control] new profile %.0f lux %u K filters %d%d%d (%s)\n",
-                    app::state.profile.targetLux, app::state.profile.targetCct,
-                    app::state.profile.filters[0], app::state.profile.filters[1],
-                    app::state.profile.filters[2], ev.profile.fromAi ? "AI" : "rules");
+      {
+        app::StateLock lock;
+        if (ev.mode != app::state.mode) break;
+      }
+      if (ev.profile.fromAi) {
+        selectProfile(ev.profile);
+      } else if (baseProfile.fromAi) {
+        selectProfile(ruleProfile(ev.mode));
+      }
+      Serial.printf("[control] target %.0f lux (%s)\n", preferredLux(ev.mode),
+                    baseProfile.fromAi ? "AI" : "rules");
       break;
     }
   }
@@ -98,77 +221,63 @@ void handleEvent(const app::ControlEvent &ev) {
 
 }  // namespace
 
-app::Profile ruleProfile(app::Mode mode, int hourOfDay) {
-  app::Profile p;
-  switch (mode) {
-    case app::Mode::Coding:  // lower desk lux, diffuser + ND to cut glare next to a screen
-      p.targetLux = 300; p.targetCct = 4500;
-      p.filters[0] = true; p.filters[1] = true; p.filters[2] = false;
-      break;
-    case app::Mode::Drawing:  // bright, neutral light for colour work
-      p.targetLux = 700; p.targetCct = 5000;
-      p.filters[0] = true; p.filters[1] = false; p.filters[2] = false;
-      break;
-    default:  // Reading: ~500 lux (EN 12464-1 reading/writing)
-      p.targetLux = 500; p.targetCct = 4000;
-      p.filters[0] = true; p.filters[1] = false; p.filters[2] = false;
-      break;
-  }
-  if (hourOfDay >= 20 || hourOfDay < 6) {  // evening: warmer light
-    p.filters[2] = true;
-    p.targetCct = 3000;
-  }
-  p.fromAi = false;
-  return p;
-}
-
-app::Profile sanitize(const app::Profile &in) {
-  app::Profile p = in;
-  p.targetLux = clampf(p.targetLux, cfg::kMinTargetLux, cfg::kMaxTargetLux);
-  if (p.targetCct < 2500 || p.targetCct > 6500) p.targetCct = 4000;
-  return p;
-}
-
 void task(void *) {
+  loadBrightnessPreferences();
   {
     app::StateLock lock;
-    app::state.profile = ruleProfile(app::state.mode, currentHour());
+    selectProfile(ruleProfile(app::state.mode));
+    app::state.profile = activeProfile(app::state.mode);
   }
   bool sensorFault = false;
   bool away = false;
   float pwmAcc = 0;  // fractional PWM so small corrections accumulate
+  const uint32_t startedMs = millis();
+  uint32_t lastControlMs = startedMs;
 
   for (;;) {
-    // Wait up to one control period for events; this is also the loop's timing.
+    const uint32_t elapsed = millis() - lastControlMs;
+    uint32_t waitMs = elapsed < cfg::kControlPeriodMs ? cfg::kControlPeriodMs - elapsed : 0;
+    // Service servo steps between lux updates. A queued STOP wakes the task immediately.
+    if (lamp::busy() && waitMs > cfg::kServoStepMs) waitMs = cfg::kServoStepMs;
     app::ControlEvent ev;
-    if (xQueueReceive(app::qControl, &ev, pdMS_TO_TICKS(cfg::kControlPeriodMs)) == pdTRUE) {
+    if (xQueueReceive(app::qControl, &ev, pdMS_TO_TICKS(waitMs)) == pdTRUE) {
       handleEvent(ev);
       while (xQueueReceive(app::qControl, &ev, 0) == pdTRUE) handleEvent(ev);
     }
+    lamp::service();
+    serviceSerial();
 
+    const uint32_t now = millis();
+    if (now - lastControlMs < cfg::kControlPeriodMs) continue;
+    lastControlMs = now;
+
+    const Readings r = snapshot();
+    const bool sensorOffline =
+        !r.nodeFresh && (r.nodeHasReading || now - startedMs > cfg::kNodeStaleMs);
     bool safe;
     app::Profile profile;
     {
       app::StateLock lock;
-      safe = app::state.lamp.safe;
-      profile = app::state.profile;
+      auto &l = app::state.lamp;
+      for (int i = 0; i < 3; i++) l.filters[i] = lamp::filters()[i];
+      l.pwm = lamp::pwm();
+      safe = l.safe;
+      l.away = !safe && r.nodeFresh && !r.someoneThere;
+      l.sensorReady = r.nodeFresh;
+      l.sensorOffline = sensorOffline;
+      profile = activeProfile(app::state.mode);
+      app::state.profile = profile;
     }
-    if (safe) {
-      lamp::service();
-      continue;
-    }
+    if (safe) continue;
 
-    Readings r = snapshot();
-
-    // ---- sensor fault: the loop has no feedback, so stop moving and hold medium light
+    // Wait for the first reading. Enter safe light on the transition to sensor offline.
     if (!r.nodeFresh) {
-      if (!sensorFault) {
+      if (sensorOffline && !sensorFault) {
         sensorFault = true;
         lamp::enterSafeState();
         pwmAcc = lamp::pwm();
         app::raiseAlert("No data from sensor node %u: holding safe brightness", cfg::kPrimaryNodeId);
       }
-      lamp::service();
       continue;
     }
     if (sensorFault) {
@@ -178,13 +287,12 @@ void task(void *) {
 
     // ---- nobody at the desk: switch the light off, ask the AI again when they return
     if (!r.someoneThere) {
+      if (lamp::pwm() != 0) lamp::setPwm(0);
+      pwmAcc = 0;
       if (!away) {
         away = true;
-        lamp::setPwm(0);
-        pwmAcc = 0;
         Serial.println("[control] desk empty -> lamp off");
       }
-      lamp::service();
       continue;
     }
     if (away) {
@@ -193,7 +301,6 @@ void task(void *) {
     }
 
     // ---- closed loop: proportional step on PWM, filters from the profile
-    lamp::setFilters(profile.filters);  // rate-limited inside
     if (static_cast<uint8_t>(pwmAcc + 0.5f) != lamp::pwm()) pwmAcc = lamp::pwm();  // after safe/away
 
     float error = profile.targetLux - r.lux;
@@ -203,23 +310,11 @@ void task(void *) {
       pwmAcc = clampf(pwmAcc, 0, 255);
       lamp::setPwm(static_cast<uint8_t>(pwmAcc + 0.5f));
 
-      // PWM saturated but still off target: change the ND filter (a physical move).
-      bool wantNd = profile.filters[lamp::kNd];
-      if (lamp::pwm() >= 250 && error > tolerance && wantNd) wantNd = false;
-      if (lamp::pwm() <= 5 && error < -tolerance && !wantNd) wantNd = true;
-      if (wantNd != profile.filters[lamp::kNd]) {
-        app::StateLock lock;
-        app::state.profile.filters[lamp::kNd] = wantNd;
-      }
+      if (lamp::pwm() == 255 && error > tolerance) glareShieldOn = false;
+      if (lamp::pwm() == 0 && error < -tolerance) glareShieldOn = true;
     }
-
-    {
-      app::StateLock lock;
-      auto &l = app::state.lamp;
-      for (int i = 0; i < 3; i++) l.filters[i] = lamp::filters()[i];
-      l.pwm = lamp::pwm();
-    }
-    lamp::service();
+    profile.filters[lamp::kNd] = glareShieldOn;
+    lamp::setFilters(profile.filters);  // rate-limited inside
   }
 }
 

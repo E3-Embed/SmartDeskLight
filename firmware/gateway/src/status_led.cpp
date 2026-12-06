@@ -103,7 +103,7 @@ struct NodeHealth {
 NodeHealth primaryNodeHealth(uint32_t now) {
   for (const auto &n : app::state.nodes) {
     if (n.used && n.id == cfg::kPrimaryNodeId) {
-      return {now - n.lastSeenMs < cfg::kNodeStaleMs,
+      return {n.received > 0 && now - n.lastSeenMs <= cfg::kNodeStaleMs,
               n.sysSeen && now - n.lastSysMs < cfg::kNodeStaleMs};
     }
   }
@@ -143,21 +143,23 @@ void task(void *) {
     const bool wifiUp = (bits & app::kBitWifiUp) != 0;
     wifiTried = (bits & app::kBitWifiTried) != 0;
     const bool clockSet = app::nowEpoch() != 0;  // TLS cannot start before this
+    if (wifiUp || !wifiTried) {
+      wifiLostAt = 0;
+    } else if (wifiLostAt == 0) {
+      wifiLostAt = now;
+    }
 
     // Priority order: safety beats link state, link beats data freshness.
     State s;
     if (safe) {
       s = State::Safe;
-      wifiLostAt = wifiUp ? 0 : wifiLostAt;
     } else if (!wifiTried) {
       s = State::Associating;
     } else if (!wifiUp) {
       // A single dropped beacon or a DHCP renew must not paint the lamp red. Only call it
       // a failure once the link has actually been down for a moment.
-      if (wifiLostAt == 0) wifiLostAt = now;
-      s = (now - wifiLostAt >= 3000) ? State::WifiFailed : lastState;
+      s = (now - wifiLostAt > cfg::kLampOfflineMs) ? State::WifiFailed : State::Associating;
     } else {
-      wifiLostAt = 0;
       if (!clockSet) {
         s = State::WaitNtp;
       } else if (!cloudUp) {

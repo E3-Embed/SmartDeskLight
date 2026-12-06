@@ -73,6 +73,11 @@ describe("derive", () => {
     expect(derive(state, NOW).inTolerance).toBe(true);
   });
 
+  it.each([465, 535])("includes %i lx at the edge of the 500 lx tolerance band", (lux) => {
+    const state = makeState({ sensors: sensors({ telemetry: { node_id: "N1", lux } }) });
+    expect(derive(state, NOW).state).toBe("steady");
+  });
+
   it("is adjusting outside the band", () => {
     const state = makeState({
       sensors: sensors({ telemetry: { node_id: "N1", lux: 400, cct: 4000 } }),
@@ -85,6 +90,26 @@ describe("derive", () => {
   it("reports away when presence is zero", () => {
     const state = makeState({ snapshot: { ...makeState().snapshot, presence: 0 } });
     expect(derive(state, NOW).state).toBe("away");
+  });
+
+  it("uses the gateway's five-minute away decision instead of a momentary loss of presence", () => {
+    const gateway = { ...makeState().gateway, presence: 0, away: 0 };
+    const state = makeState({ gateway, gatewayAt: NOW - 500 });
+    expect(derive(state, NOW).state).toBe("steady");
+    expect(derive({ ...state, gateway: { ...gateway, away: 1 } }, NOW).state).toBe("away");
+  });
+
+  it("uses newer gateway telemetry to clear a stale safety stop and show live targets", () => {
+    const state = makeState({
+      snapshot: { ...makeState().snapshot, safe: 1 },
+      gateway: { ...makeState().gateway, safe: 0, target_lux: 520, diffuser: 0, nd: 1, warm: 1 },
+      gatewayAt: NOW - 500,
+    });
+    expect(derive(state, NOW)).toMatchObject({
+      state: "steady",
+      targetLux: 520,
+      filters: [false, true, true],
+    });
   });
 
   it("prefers fresh gateway telemetry for presence and power", () => {
@@ -139,6 +164,22 @@ describe("derive", () => {
     expect(derive(state, NOW).state).toBe("fault");
   });
 
+  it("uses the gateway lux fault even if a buffered reading just arrived", () => {
+    const state = makeState({ gateway: { sensor_ready: 0, sensor_offline: 1 } });
+    expect(derive(state, NOW).state).toBe("fault");
+    expect(derive({ ...state, gateway: { sensor_ready: 0, sensor_offline: 0 } }, NOW).state).toBe(
+      "waiting",
+    );
+  });
+
+  it("allows up to ten seconds between lux readings from an older gateway", () => {
+    const state = makeState({ sensors: sensors({ telemetryAt: NOW - 10_000 }) });
+    expect(derive(state, NOW).state).toBe("steady");
+    expect(derive({ ...state, sensors: sensors({ telemetryAt: NOW - 10_001 }) }, NOW).state).toBe(
+      "fault",
+    );
+  });
+
   it("reports sensor fault when the presence map says the node is offline", () => {
     const state = makeState({
       sensors: sensors({
@@ -171,6 +212,12 @@ describe("derive", () => {
   it("reports offline when the link drops or the Last Will says offline", () => {
     expect(derive(makeState({ link: "offline" }), NOW).state).toBe("offline");
     expect(derive(makeState({ status: "offline" }), NOW).state).toBe("offline");
+  });
+
+  it("reports Lamp offline after twelve seconds without gateway data, even with a live broker", () => {
+    const state = makeState({ gatewayAt: NOW - 12_000, snapshotAt: NOW - 15_000 });
+    expect(derive(state, NOW).state).toBe("steady");
+    expect(derive({ ...state, gatewayAt: NOW - 12_001 }, NOW).state).toBe("offline");
   });
 
   it("computes the ESP-NOW success rate from node health", () => {

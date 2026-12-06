@@ -25,18 +25,19 @@ export interface StateMeta {
 export const STATE_META: Record<LampState, StateMeta> = {
   waiting: { th: "รอข้อมูล", en: "Waiting", tone: "idle" },
   steady: { th: "นิ่งแล้ว", en: "Steady", tone: "ok" },
-  adjusting: { th: "กำลังปรับ", en: "Adjusting", tone: "warn" },
+  adjusting: { th: "กำลังปรับแสง", en: "Adjusting light", tone: "warn" },
   away: { th: "ไม่มีคนที่โต๊ะ", en: "Away", tone: "idle" },
-  emergency: { th: "หยุดฉุกเฉิน", en: "Safe mode", tone: "safe" },
-  fault: { th: "เซนเซอร์ขัดข้อง", en: "Sensor fault", tone: "alert" },
+  emergency: { th: "หยุดเพื่อความปลอดภัย", en: "Safety stop", tone: "safe" },
+  fault: { th: "เซนเซอร์ออฟไลน์", en: "Sensor offline", tone: "alert" },
   stale: { th: "ข้อมูลเก่า", en: "Stale", tone: "warn" },
-  offline: { th: "ออฟไลน์", en: "Offline", tone: "alert" },
+  offline: { th: "โคมไฟออฟไลน์", en: "Lamp offline", tone: "alert" },
 };
 
 export const TOLERANCE_PCT = 7;
 export const STALE_SNAPSHOT_MS = 45_000;
 export const STALE_TELEMETRY_MS = 6_000;
 export const NODE_FAULT_AGE_S = 10;
+export const LAMP_OFFLINE_MS = 12_000;
 
 export interface Derived {
   state: LampState;
@@ -97,7 +98,7 @@ export function nodeOnline(state: PublicState, now = Date.now()): boolean {
   if (fresh && status && status[NODE_ID] === "offline") return false;
   if (state.status === "offline") return false;
   if (state.sensors.telemetry == null) return false;
-  return telemetryAt != null && now - telemetryAt <= STALE_TELEMETRY_MS;
+  return telemetryAt != null && now - telemetryAt <= NODE_FAULT_AGE_S * 1000;
 }
 
 export function derive(state: PublicState, now = Date.now()): Derived {
@@ -108,14 +109,16 @@ export function derive(state: PublicState, now = Date.now()): Derived {
   const rawCct = telemetry?.cct ?? snapshot?.n1_cct;
   const lux = telemetry?.lux ?? snapshot?.n1_lux ?? null;
   const cct = rawCct != null && rawCct > 0 ? rawCct : null;
-  const targetLux = snapshot?.target_lux ?? 500;
-  const targetCct = snapshot?.target_cct ?? 4000;
-  const pwm = clamp(snapshot?.pwm ?? 0, 0, 255);
-  // The 2 s gateway telemetry carries presence and power; prefer it while it is fresh,
-  // otherwise fall back to the 10 s state snapshot.
+  // Keep old snapshots useful if running a gateway without live control fields.
   const gatewayFresh =
     state.gatewayAt != null && now - state.gatewayAt <= STALE_TELEMETRY_MS;
   const liveGateway = gatewayFresh ? gateway : null;
+  const control = liveGateway && (state.gatewayAt ?? 0) > (state.snapshotAt ?? 0)
+    ? { ...snapshot, ...liveGateway }
+    : { ...liveGateway, ...snapshot };
+  const targetLux = control.target_lux ?? 500;
+  const targetCct = control.target_cct ?? 4000;
+  const pwm = clamp(control.pwm ?? 0, 0, 255);
   const presence = (liveGateway?.presence ?? snapshot?.presence) !== 0;
   const presenceSource = asPresenceSource(
     liveGateway?.presence_src ?? snapshot?.presence_src,
@@ -130,29 +133,37 @@ export function derive(state: PublicState, now = Date.now()): Derived {
   const inaOk = inaOkRaw == null ? null : inaOkRaw === 1;
   const energyWhRaw = liveGateway?.energy_Wh ?? snapshot?.energy_Wh;
   const energyWh = typeof energyWhRaw === "number" ? energyWhRaw : null;
-  const safe = snapshot?.safe === 1 || gateway?.safe === 1;
+  const safe = control.safe === 1;
 
   const snapshotAge = state.snapshotAt == null ? Infinity : now - state.snapshotAt;
   const telemetryAge = state.sensors.telemetryAt == null ? Infinity : now - state.sensors.telemetryAt;
   const nodeAge = snapshot?.n1_age_s ?? 0;
+  const lastGatewayAt = Math.max(state.snapshotAt ?? 0, state.gatewayAt ?? 0);
   const online = nodeOnline(state, now);
 
   const errorPct =
     lux != null && targetLux > 0 ? ((lux - targetLux) / targetLux) * 100 : null;
-  const inTolerance = errorPct != null && Math.abs(errorPct) <= TOLERANCE_PCT;
+  const inTolerance = lux != null && targetLux > 0 &&
+    Math.abs(lux - targetLux) <= (targetLux * TOLERANCE_PCT) / 100;
 
   let lampState: LampState;
-  if (state.link === "offline" || state.link === "error" || state.status === "offline") {
+  if (state.link === "offline" || state.link === "error" || state.status === "offline" ||
+      (lastGatewayAt > 0 && now - lastGatewayAt > LAMP_OFFLINE_MS)) {
     lampState = "offline";
-  } else if (!snapshot) {
-    lampState = "waiting";
-  } else if (snapshotAge > STALE_SNAPSHOT_MS && telemetryAge > STALE_TELEMETRY_MS) {
-    lampState = "stale";
   } else if (safe) {
     lampState = "emergency";
-  } else if (!online || nodeAge > NODE_FAULT_AGE_S) {
+  } else if (control.sensor_offline === 1) {
     lampState = "fault";
-  } else if (!presence) {
+  } else if (!snapshot && control.sensor_ready == null) {
+    lampState = "waiting";
+  } else if (control.sensor_offline == null && snapshotAge > STALE_SNAPSHOT_MS &&
+             telemetryAge > NODE_FAULT_AGE_S * 1000) {
+    lampState = "stale";
+  } else if (control.sensor_offline == null && (!online || nodeAge > NODE_FAULT_AGE_S)) {
+    lampState = "fault";
+  } else if (control.sensor_ready === 0 || lux == null) {
+    lampState = "waiting";
+  } else if ((control.away ?? Number(!presence)) === 1) {
     lampState = "away";
   } else if (inTolerance) {
     lampState = "steady";
@@ -176,7 +187,7 @@ export function derive(state: PublicState, now = Date.now()): Derived {
   return {
     state: lampState,
     meta: STATE_META[lampState],
-    mode: asMode(snapshot?.mode ?? gateway?.mode),
+    mode: asMode(control.mode ?? gateway?.mode),
     lux,
     cct,
     targetLux,
@@ -191,7 +202,7 @@ export function derive(state: PublicState, now = Date.now()): Derived {
     presence,
     presenceSource,
     safe,
-    ai: snapshot?.ai === 1,
+    ai: control.ai === 1,
     distanceMm,
     distOk,
     tofOk,
@@ -214,13 +225,10 @@ export function derive(state: PublicState, now = Date.now()): Derived {
     rssi: gateway?.rssi ?? null,
     reset: typeof gateway?.reset === "string" ? gateway.reset : null,
     filters: [
-      snapshot?.diffuser === 1,
-      snapshot?.nd === 1,
-      snapshot?.warm === 1,
+      control.diffuser === 1,
+      control.nd === 1,
+      control.warm === 1,
     ],
-    lastSeenAt:
-      state.snapshotAt == null && state.sensors.telemetryAt == null
-        ? null
-        : Math.max(state.snapshotAt ?? 0, state.sensors.telemetryAt ?? 0),
+    lastSeenAt: Math.max(lastGatewayAt, state.sensors.telemetryAt ?? 0) || null,
   };
 }

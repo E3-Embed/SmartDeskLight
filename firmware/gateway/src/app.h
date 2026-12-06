@@ -80,7 +80,10 @@ struct LocalSensors {
 struct LampState {
   bool filters[3] = {false, false, false};
   uint8_t pwm = 0;
-  bool safe = false;  // safe state (stop button or fault)
+  bool safe = false;  // physical stop button is latched
+  bool away = false;
+  bool sensorReady = false;
+  bool sensorOffline = false;
 };
 
 struct State {

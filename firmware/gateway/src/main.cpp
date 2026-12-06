@@ -39,6 +39,10 @@ void IRAM_ATTR onStopButton() {
 }  // namespace
 
 void setup() {
+  for (int pin : cfg::kPinServo) {
+    digitalWrite(pin, LOW);
+    pinMode(pin, OUTPUT);
+  }
   Serial.begin(115200);
   delay(200);
   Serial.println("\nSmartDeskLight gateway starting");
@@ -50,7 +54,7 @@ void setup() {
   // NTP wait (cyan), which are the two minutes-long phases you otherwise stare at blind.
   xTaskCreatePinnedToCore(status_led::task, "led", 3072, nullptr, 1, nullptr, 1);
 
-  lamp::begin();     // filters out, LED off: known state before anything else runs
+  lamp::begin();     // keep PWM idle until ControlTask can handle STOP and resume saved positions
   sensors::begin();
 
   // Wi-Fi first: ESP-NOW then runs on the access point's channel.
