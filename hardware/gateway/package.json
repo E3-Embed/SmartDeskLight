@@ -1,0 +1,21 @@
+{
+  "name": "smartdesklight-gateway-circuit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsci build gateway.circuit.tsx --disable-parts-engine --svgs --schematic-png --autorouter-threads 1 --autorouter-timeout 75s",
+    "check": "node verify.mjs dist/gateway/circuit.json outputs/checks.json",
+    "check:netlist": "tsci check netlist gateway.circuit.tsx",
+    "check:shorts": "tsci check shorts dist/gateway/circuit.json --mode gerber --pixels-per-mm 40",
+    "export": "node export.mjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@tscircuit/checks": "0.0.286",
+    "@tscircuit/cli": "0.1.2497",
+    "tscircuit": "0.0.3313"
+  },
+  "devDependencies": {
+    "bun": "1.4.5"
+  }
+}

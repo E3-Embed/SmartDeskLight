@@ -1,0 +1,21 @@
+{
+  "name": "smartdesklight-sensor-node-circuit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsci build sensor.circuit.tsx --disable-parts-engine --schematic-svgs --pcb-svgs --autorouter-threads 1 --autorouter-timeout 60s",
+    "check": "node verify.mjs",
+    "check:netlist": "tsci check netlist sensor.circuit.tsx",
+    "check:shorts": "tsci check shorts dist/sensor/circuit.json --mode gerber --pixels-per-mm 40",
+    "export": "node export.mjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@tscircuit/checks": "0.0.286",
+    "@tscircuit/cli": "0.1.2497",
+    "tscircuit": "0.0.3313"
+  },
+  "devDependencies": {
+    "bun": "1.4.5"
+  }
+}

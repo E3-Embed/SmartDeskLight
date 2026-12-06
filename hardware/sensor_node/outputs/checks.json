@@ -1,0 +1,14 @@
+{
+  "erc": [],
+  "drc": [],
+  "checked": {
+    "terminals": 6,
+    "platedHoles": 25,
+    "routedTraces": 16,
+    "firmwareGpio": 5
+  },
+  "negativeTests": {
+    "pirOutConnectedTo5V": "caught",
+    "shorted5VToGround": "caught"
+  }
+}

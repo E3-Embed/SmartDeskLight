@@ -16,6 +16,8 @@
 
 ## บอร์ดและการต่อ
 
+[ผังวงจร tscircuit และผลตรวจ ERC/DRC ของ Sensor Node](../../hardware/sensor_node/README.md)
+
 ใช้ ESP32-S3 DevKitC-1; บอร์ดจริงที่ใช้ทดสอบเป็น N16R8
 
 | สัญญาณโมดูล | ขาบอร์ด Sensor |
