@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   useEffect,
   useId,
@@ -990,15 +989,8 @@ function ControlsPanelContent({
 
         {showMobileNavLinks ? (
           <div className="mt-4 flex items-center gap-4 border-t border-hairline pt-3.5">
-            <Link
-              href="/user"
-              className="focus-ring rounded text-[13px] font-medium text-ink-secondary hover:text-ink"
-            >
-              Cards view
-            </Link>
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- cross-root-layout navigation into (console) */}
             <a
-              href="/"
+              href="/console"
               className="focus-ring rounded text-[13px] font-medium text-ink-secondary hover:text-ink"
             >
               Engineering console
@@ -1206,15 +1198,8 @@ export function UserStudioApp() {
 
           <div className="flex shrink-0 items-center gap-3">
             <nav aria-label="Workspace views" className="hidden items-center gap-4 sm:flex">
-              <Link
-                href="/user"
-                className="focus-ring rounded text-[13px] font-medium text-muted transition-colors hover:text-ink"
-              >
-                Cards
-              </Link>
-              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- cross-root-layout navigation into (console) */}
               <a
-                href="/"
+                href="/console"
                 className="focus-ring rounded text-[13px] font-medium text-muted transition-colors hover:text-ink"
               >
                 Console
