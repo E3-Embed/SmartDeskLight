@@ -17,7 +17,7 @@ import {
   TOPIC_SENSOR_STATUS,
   TOPIC_SENSOR_TELEMETRY,
 } from "./topics";
-import type { Alert, PublicState, Sample, StreamEvent } from "./types";
+import type { Alert, PublicState, QueuedCommandsSummary, Sample, StreamEvent } from "./types";
 
 const SAMPLE_LIMIT = 7200; // 2 h at 1 Hz
 const ALERT_LIMIT = 40;
@@ -53,6 +53,7 @@ function initialState(): PublicState {
       healthAt: null,
     },
     alerts: [],
+    queuedCommands: { count: 0, mode: null, feedback: [], updatedAt: null },
     mockScenario: null,
     serverTime: Date.now(),
   };
@@ -75,6 +76,9 @@ export function snapshot(): PublicState {
   return {
     ...state,
     sensors: { ...state.sensors },
+    queuedCommands: state.queuedCommands
+      ? { ...state.queuedCommands, feedback: [...state.queuedCommands.feedback] }
+      : { count: 0, mode: null, feedback: [], updatedAt: null },
     serverTime: Date.now(),
   };
 }
@@ -88,8 +92,15 @@ export function subscribe(listener: Listener): () => void {
 function emit(sample: Sample | null) {
   const internal = store();
   internal.state.serverTime = Date.now();
+  const qc = internal.state.queuedCommands;
   const event: StreamEvent = {
-    state: { ...internal.state, sensors: { ...internal.state.sensors } },
+    state: {
+      ...internal.state,
+      sensors: { ...internal.state.sensors },
+      queuedCommands: qc
+        ? { ...qc, feedback: [...qc.feedback] }
+        : { count: 0, mode: null, feedback: [], updatedAt: null },
+    },
     sample,
   };
   for (const listener of internal.listeners) {
@@ -225,6 +236,14 @@ export function setSource(source: PublicState["source"]) {
 
 export function setScenario(scenario: string | null) {
   store().state.mockScenario = scenario;
+  emit(null);
+}
+
+export function setQueuedCommands(summary: QueuedCommandsSummary) {
+  store().state.queuedCommands = {
+    ...summary,
+    feedback: [...summary.feedback],
+  };
   emit(null);
 }
 

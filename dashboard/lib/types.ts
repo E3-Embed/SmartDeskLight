@@ -1,5 +1,14 @@
 export type Mode = "reading" | "coding" | "drawing";
 
+export type Feedback = "too_bright" | "too_dim";
+
+export interface QueuedCommandsSummary {
+  count: number;
+  mode: Mode | null;
+  feedback: Feedback[];
+  updatedAt: number | null;
+}
+
 export type LinkState = "connecting" | "online" | "offline" | "error";
 
 export type SourceKind = "mock" | "mqtt";
@@ -167,6 +176,7 @@ export interface PublicState {
   gatewayAt: number | null;
   sensors: SensorState;
   alerts: Alert[];
+  queuedCommands?: QueuedCommandsSummary;
   mockScenario: string | null;
   serverTime: number;
 }
