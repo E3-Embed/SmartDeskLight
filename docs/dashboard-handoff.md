@@ -7,7 +7,7 @@
 
 ## 1. ภาพรวม
 
-```
+```text
 เกตเวย์ --MQTTS 8883--> EMQX --rule engine / PostgreSQL connector--> PostgreSQL
                           |                                            |
                           | MQTT subscribe @msg/sdl/# (ค่าสด)            | SELECT (ประวัติ)
