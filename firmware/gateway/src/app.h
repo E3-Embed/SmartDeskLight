@@ -12,6 +12,7 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
+#include "ai_logic.h"
 #include "config.h"
 #include "message.h"
 
@@ -27,6 +28,7 @@ struct Profile {
   uint16_t targetCct = 4000;
   bool filters[3] = {true, false, false};  // diffuser, ND, warm/CTO
   bool fromAi = false;
+  char reason[ai_logic::kAiReasonMax] = "";
 };
 
 struct NodeState {
@@ -88,27 +90,55 @@ struct LampState {
   bool sensorOffline = false;
 };
 
+struct AiState {
+  bool autoEnabled = true;  // user toggle (persisted in NVS)
+  ai_logic::AiStatus status = ai_logic::AiStatus::Waiting;
+  char reason[ai_logic::kAiReasonMax] = "";
+  char lastError[ai_logic::kAiErrorMax] = "";
+  uint32_t updatedEpoch = 0;
+  uint32_t latencyMs = 0;
+  float baseLux = 500.0f;
+  uint32_t suggestions = 0;
+  uint32_t accepted = 0;
+  uint32_t adjusted = 0;
+  uint32_t pendingTriggerMask = 0;
+  uint32_t requestNotBeforeMs = 0;
+  ai_logic::AiTrigger latestTrigger = ai_logic::AiTrigger::Startup;
+};
+
 struct State {
   NodeState nodes[cfg::kMaxNodes];
   LocalSensors local;
   LampState lamp;
   Profile profile;
   Mode mode = Mode::Reading;
-  int8_t feedback[cfg::kFeedbackHistory] = {};  // +1 too bright, -1 too dim (newest first)
-  uint8_t feedbackCount = 0;
+  ai_logic::FeedbackLog<cfg::kFeedbackHistory> modeFeedback[3];
+  int16_t prefPct = 0;
+  AiState ai;
   bool cloudUp = false;
   uint32_t bufferedReadings = 0;
 };
 
 // ---- messages between tasks
-enum class EventType : uint8_t { StopButton, SetMode, Feedback, NewProfile, SetFilter, AutoFilters };
+enum class EventType : uint8_t {
+  StopButton,
+  SetMode,
+  Feedback,
+  ResetPreference,
+  NewProfile,
+  SetFilter,
+  AutoFilters,
+  SetAiAuto,
+};
 struct ControlEvent {
   EventType type;
-  Mode mode;        // SetMode
+  Mode mode;        // SetMode / NewProfile
   int8_t feedback;  // Feedback: +1 too bright, -1 too dim
   uint8_t filter;   // SetFilter: lamp::Filter index
   bool filterIn;
-  Profile profile;  // NewProfile
+  bool aiAuto;           // SetAiAuto
+  bool aiErrorFallback;  // NewProfile: true when consecutive errors require rule fallback
+  Profile profile;       // NewProfile
 };
 
 struct TelemetryRecord {
@@ -125,7 +155,7 @@ struct NodeSysRecord {
 };
 
 struct Alert {
-  char text[112];
+  char text[cfg::kAlertTextMax];
 };
 
 // Event-group bits
@@ -135,6 +165,7 @@ constexpr EventBits_t kBitAiRequest = BIT2;
 // Set once setup() has finished its first association attempt, so the status LED can tell
 // "still trying to join" (white pulse) from "the attempt failed" (red blink).
 constexpr EventBits_t kBitWifiTried = BIT3;
+constexpr EventBits_t kBitTelemetryDue = BIT4;
 
 extern State state;
 extern SemaphoreHandle_t stateMutex;
@@ -157,7 +188,10 @@ class StateLock {
 };
 
 void raiseAlert(const char *fmt, ...);
-void requestAiProfile();
+void requestAiProfile(ai_logic::AiTrigger trigger = ai_logic::AiTrigger::Manual,
+                      uint32_t delayMs = 0);
+void requestAiProfileLocked(ai_logic::AiTrigger trigger, uint32_t delayMs = 0);
+void requestTelemetryNow();
 uint32_t nowEpoch();  // 0 until NTP has synced
 
 }  // namespace app

@@ -55,7 +55,21 @@ void raiseAlert(const char *fmt, ...) {
   xQueueSend(qAlerts, &a, 0);  // never block the caller; drop if the queue is full
 }
 
-void requestAiProfile() { xEventGroupSetBits(events, kBitAiRequest); }
+void requestAiProfileLocked(ai_logic::AiTrigger trigger, uint32_t delayMs) {
+  state.ai.pendingTriggerMask |= 1UL << static_cast<uint8_t>(trigger);
+  state.ai.latestTrigger = trigger;
+  state.ai.requestNotBeforeMs = delayMs ? (millis() + delayMs) : 0;
+  xEventGroupSetBits(events, kBitAiRequest);
+}
+
+void requestAiProfile(ai_logic::AiTrigger trigger, uint32_t delayMs) {
+  {
+    StateLock lock;
+    requestAiProfileLocked(trigger, delayMs);
+  }
+}
+
+void requestTelemetryNow() { xEventGroupSetBits(events, kBitTelemetryDue); }
 
 uint32_t nowEpoch() {
   time_t t = time(nullptr);

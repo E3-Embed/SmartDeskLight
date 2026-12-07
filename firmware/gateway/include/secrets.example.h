@@ -13,13 +13,23 @@
 #define NETPIE_TOKEN     "device-username"
 #define NETPIE_SECRET    "device-password"
 
-// ---- AI (Google Gemini API key) and Discord webhook; leave "" to disable
+// ---- AI (OpenRouter by default, or any OpenAI-compatible /chat/completions provider)
+// Put your OpenRouter key ("sk-or-v1-...") in LLM_API_KEY; leave "" (with https://) to use rules only.
+// Optional overrides (leave "" to use cfg::kAiEndpoint / cfg::kAiModel in src/config.h):
+//   Default OpenRouter: LLM_API_URL "https://openrouter.ai/api/v1/chat/completions", LLM_MODEL "deepseek/deepseek-v4.1-flash-1017"
+//   Other OpenRouter:   LLM_MODEL "openai/gpt-4o-mini" | "openrouter/auto" | "google/gemini-2.5-flash-lite"
+//   OpenAI:             LLM_API_URL "https://api.openai.com/v1",             LLM_MODEL "gpt-4o-mini"
+//   Groq:               LLM_API_URL "https://api.groq.com/openai/v1",        LLM_MODEL "llama-3.3-70b-versatile"
+//   Gemini OpenAI:      LLM_API_URL "https://generativelanguage.googleapis.com/v1beta/openai", LLM_MODEL "gemini-2.5-flash-lite"
+//   Local LAN (Ollama): LLM_API_URL "http://192.168.1.50:11434/v1",          LLM_MODEL "llama3.2", LLM_API_KEY ""
 #define LLM_API_KEY      ""
+#define LLM_API_URL      ""
+#define LLM_MODEL        ""
 #define DISCORD_WEBHOOK  ""
 
 // ---- TLS verification (E5)
-// NETPIE (8883), Gemini and Discord all present publicly-trusted certificates, so the
-// firmware verifies them against the CA bundle built into the ESP32 (ca_bundle.h) —
-// there are no PEM files or fingerprints to paste here.
+// EMQX (8883), public LLM HTTPS endpoints and Discord all present publicly-trusted
+// certificates, so the firmware verifies them against the CA bundle built into the ESP32
+// (ca_bundle.h) — there are no PEM files or fingerprints to paste here.
 // For throwaway local debugging only, build with -DALLOW_INSECURE_TLS to skip the
 // certificate check. Never ship or demo a build with that flag.
