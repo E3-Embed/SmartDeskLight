@@ -8,6 +8,7 @@ import {
   requeueServerCommands,
   serverCommandBuffer,
 } from "../command-buffer";
+import type { AiCommand } from "../ai";
 import type { FilterCommand } from "../filters";
 import { applyMessage, setLink, setQueuedCommands, snapshot as readSnapshot } from "../store";
 import { TOPIC_CMD, TOPIC_WILDCARD } from "../topics";
@@ -169,6 +170,17 @@ export async function publishFilterCmd(command: FilterCommand): Promise<boolean>
   if (!client || !isMqttLampReady()) return false;
   try {
     await client.publishAsync(TOPIC_CMD, JSON.stringify(command), { qos: 0 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function publishDirectCmd(command: AiCommand): Promise<boolean> {
+  const client = globalRef.__sdlMqttClient;
+  if (!client || !isMqttLampReady()) return false;
+  try {
+    await client.publishAsync(TOPIC_CMD, JSON.stringify(command), { qos: 1 });
     return true;
   } catch {
     return false;

@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "ai_client.h"
+#include "alert_outbox.h"
 #include "app.h"
 #include "ca_bundle.h"
 #include "lamp.h"
@@ -23,6 +24,9 @@ namespace {
 WiFiClientSecure tls;
 PubSubClient mqtt(tls);
 RingBuffer<app::TelemetryRecord, cfg::kBufferSlots> backlog;  // readings waiting for the cloud
+alert_outbox::AlertOutbox<cfg::kAlertBacklogSlots, cfg::kAlertTextMax> alertOutbox;
+alert_outbox::Cooldown discordCooldown;
+bool discordConfigured = false;
 
 uint32_t lastWifiTryMs = 0;
 uint32_t lastMqttTryMs = 0;
@@ -30,7 +34,7 @@ uint32_t lastStateMs = 0;
 uint32_t lastGwTelemetryMs = 0;
 uint32_t lastPresenceMs = 0;
 uint32_t lastPresenceSig = 0;
-uint32_t lastAiMs = 0;
+ai_logic::AiScheduler aiScheduler;
 uint32_t lastNtpRetryMs = 0;
 bool timeConfigured = false;
 bool wasOnline = false;
@@ -70,9 +74,27 @@ void onMqttMessage(char *topic, byte *payload, unsigned int length) {
   }
   const char *fb = doc["feedback"];
   if (fb) {
-    ev.type = app::EventType::Feedback;
-    ev.feedback = !strcmp(fb, "too_bright") ? 1 : (!strcmp(fb, "too_dim") ? -1 : 0);
-    if (ev.feedback != 0) xQueueSend(app::qControl, &ev, 0);
+    if (!strcmp(fb, "reset")) {
+      ev.type = app::EventType::ResetPreference;
+      xQueueSend(app::qControl, &ev, 0);
+    } else {
+      ev.type = app::EventType::Feedback;
+      ev.feedback = !strcmp(fb, "too_bright") ? 1 : (!strcmp(fb, "too_dim") ? -1 : 0);
+      if (ev.feedback != 0) xQueueSend(app::qControl, &ev, 0);
+    }
+  }
+  const char *aiCmd = doc["ai"];
+  if (aiCmd) {
+    if (!strcmp(aiCmd, "refresh")) {
+      app::StateLock lock;
+      if (ai::enabled() && app::state.ai.autoEnabled) {
+        app::requestAiProfileLocked(ai_logic::AiTrigger::Manual, 0);
+      }
+    } else if (!strcmp(aiCmd, "auto") || !strcmp(aiCmd, "off")) {
+      ev.type = app::EventType::SetAiAuto;
+      ev.aiAuto = !strcmp(aiCmd, "auto");
+      xQueueSend(app::qControl, &ev, 0);
+    }
   }
 }
 
@@ -193,6 +215,21 @@ float averagePowerMw(float wh, uint32_t ms) {
   return ms ? wh * 3600000.0f / static_cast<float>(ms) : 0.0f;
 }
 
+void fillAiFields(JsonObject d, const app::State &s) {
+  d["ai"] = s.profile.fromAi ? 1 : 0;
+  d["ai_auto"] = s.ai.autoEnabled ? 1 : 0;
+  d["ai_status"] = ai_logic::aiStatusName(s.ai.status);
+  d["ai_reason"] = s.ai.reason;
+  d["ai_error"] = s.ai.lastError;
+  d["ai_ts"] = s.ai.updatedEpoch;
+  d["ai_ms"] = s.ai.latencyMs;
+  d["ai_base_lux"] = s.ai.baseLux;
+  d["pref_pct"] = s.prefPct;
+  d["ai_suggestions"] = s.ai.suggestions;
+  d["ai_accepted"] = s.ai.accepted;
+  d["ai_adjusted"] = s.ai.adjusted;
+}
+
 // Full snapshot for dashboards, every kStatePeriodMs: what the lamp is doing plus the last
 // value seen from every node. Flat JSON — this used to be a NETPIE shadow document, but on a
 // self-hosted broker there is no shadow store to wrap it in.
@@ -253,7 +290,7 @@ void publishState() {
     d["mode"] = app::modeName(s.mode);
     d["target_lux"] = s.profile.targetLux;
     d["target_cct"] = s.profile.targetCct;
-    d["ai"] = s.profile.fromAi ? 1 : 0;
+    fillAiFields(d, s);
   }
   d["buffered"] = backlog.size();
   d["dropped"] = backlog.dropped();
@@ -262,7 +299,9 @@ void publishState() {
 
   char payload[3072];  // kMaxNodes entries with health keys; must stay <= mqtt buffer size
   size_t n = serializeJson(doc, payload, sizeof(payload));
-  mqtt.publish(cfg::kTopicState, reinterpret_cast<const uint8_t *>(payload), n);
+  if (n > 0 && n < sizeof(payload)) {
+    mqtt.publish(cfg::kTopicState, reinterpret_cast<const uint8_t *>(payload), n);
+  }
 }
 
 // Which kind of reset brought the firmware back — the first thing to look at after a mystery reboot.
@@ -317,7 +356,7 @@ void publishGatewayTelemetry() {
     doc["pwm"] = app::state.lamp.pwm;
     doc["target_lux"] = app::state.profile.targetLux;
     doc["target_cct"] = app::state.profile.targetCct;
-    doc["ai"] = app::state.profile.fromAi ? 1 : 0;
+    fillAiFields(doc.as<JsonObject>(), app::state);
     doc["diffuser"] = app::state.lamp.filters[0] ? 1 : 0;
     doc["nd"] = app::state.lamp.filters[1] ? 1 : 0;
     doc["warm"] = app::state.lamp.filters[2] ? 1 : 0;
@@ -341,9 +380,10 @@ void publishGatewayTelemetry() {
   doc["buffered"] = backlog.size();
   doc["dropped"] = backlog.dropped();
 
-  char payload[768];
+  char payload[1536];
   size_t n = serializeJson(doc, payload, sizeof(payload));
-  if (!mqtt.publish(cfg::kTopicGwTelemetry, reinterpret_cast<const uint8_t *>(payload), n)) {
+  if (n == 0 || n >= sizeof(payload) ||
+      !mqtt.publish(cfg::kTopicGwTelemetry, reinterpret_cast<const uint8_t *>(payload), n)) {
     Serial.println("[cloud] gateway telemetry publish failed");
   }
 }
@@ -434,48 +474,122 @@ void flushBacklog(int maxItems) {
 }
 
 // ---------------------------------------------------------------- alerts
-void sendDiscord(const char *text) {
-  if (strlen(DISCORD_WEBHOOK) == 0) return;
+bool sendDiscord(const char *text, int &codeOut, uint32_t &retryAfterMsOut) {
+  codeOut = 0;
+  retryAfterMsOut = cfg::kDiscordRetryMs;
+  if (!discordConfigured) return false;
   WiFiClientSecure client;
 #if defined(ALLOW_INSECURE_TLS)
   client.setInsecure();  // development only: build with -DALLOW_INSECURE_TLS
 #else
   ca::useBuiltin(client);  // Discord's chain is publicly trusted
 #endif
+  client.setHandshakeTimeout(5);
 
   HTTPClient http;
-  if (!http.begin(client, DISCORD_WEBHOOK)) return;
+  if (!http.begin(client, DISCORD_WEBHOOK)) return false;
+  http.setConnectTimeout(5000);
   http.setTimeout(5000);
+  const char *hdrs[] = {"Retry-After"};
+  http.collectHeaders(hdrs, 1);
   http.addHeader("Content-Type", "application/json");
   JsonDocument doc;
   doc["content"] = String("**SmartDeskLight** · ") + text;
   String body;
   serializeJson(doc, body);
-  int code = http.POST(body);
+  codeOut = http.POST(body);
+  if (codeOut == 429) {
+    retryAfterMsOut = alert_outbox::parseRetryAfterMs(
+        http.header("Retry-After").c_str(), cfg::kDiscordRetryMs, cfg::kDiscordMinIntervalMs,
+        cfg::kDiscordRetryMaxMs);
+  }
   http.end();
-  if (code != 204 && code != 200) Serial.printf("[cloud] Discord HTTP %d\n", code);
+  return alert_outbox::isDiscordSuccessHttp(codeOut);
 }
 
 void handleAlerts(bool httpUp, bool mqttUp) {
+  const uint32_t now = millis();
   app::Alert a;
   while (xQueueReceive(app::qAlerts, &a, 0) == pdTRUE) {
-    if (mqttUp) mqtt.publish(cfg::kTopicAlert, a.text);
-    if (httpUp) sendDiscord(a.text);
+    alertOutbox.push(a.text, now, true, discordConfigured);
+  }
+  alertOutbox.pruneExpired(now, cfg::kAlertMaxAgeMs);
+
+  if (mqttUp) {
+    size_t idx = alertOutbox.nextMqttIndex();
+    while (idx < cfg::kAlertBacklogSlots) {
+      const auto *entry = alertOutbox.at(idx);
+      if (!entry || !mqtt.publish(cfg::kTopicAlert, entry->text)) break;
+      alertOutbox.markMqttSent(idx);
+      idx = alertOutbox.nextMqttIndex();
+    }
+  }
+
+  const bool discordReady = discordCooldown.isReady(now);
+  if (httpUp && discordConfigured && discordReady) {
+    const size_t idx = alertOutbox.nextDiscordIndex();
+    const auto *entry = alertOutbox.at(idx);
+    if (entry != nullptr) {
+      int httpCode = 0;
+      uint32_t retryAfterMs = cfg::kDiscordRetryMs;
+      const bool ok = sendDiscord(entry->text, httpCode, retryAfterMs);
+      const uint32_t doneMs = millis();
+      if (ok) {
+        alertOutbox.markDiscordSent(idx);
+        discordCooldown.arm(doneMs, cfg::kDiscordMinIntervalMs);
+      } else {
+        const bool retryable = alert_outbox::isDiscordRetryableHttp(httpCode);
+        const bool willRetry =
+            alertOutbox.markDiscordFailed(idx, retryable, cfg::kDiscordMaxAttempts);
+        const uint32_t waitMs = alert_outbox::nextDiscordCooldownMs(
+            httpCode, willRetry, retryAfterMs, cfg::kDiscordRetryMs, cfg::kDiscordMinIntervalMs);
+        discordCooldown.arm(doneMs, waitMs);
+        if (willRetry) {
+          Serial.printf("[cloud] Discord HTTP %d, retrying in %lu ms\n", httpCode,
+                        static_cast<unsigned long>(waitMs));
+        } else {
+          Serial.printf("[cloud] Discord HTTP %d, alert dropped (%s, cooldown %lu ms)\n", httpCode,
+                        retryable ? "max retries" : "permanent",
+                        static_cast<unsigned long>(waitMs));
+        }
+      }
+    }
   }
 }
 
 // ---------------------------------------------------------------- AI
 void maybeRunAi(bool online) {
-  bool requested = xEventGroupGetBits(app::events) & app::kBitAiRequest;
-  bool periodic = millis() - lastAiMs > cfg::kAiPeriodMs;
-  if (!online || !(requested || periodic)) return;
+  if (!online) return;
 
+  const uint32_t now = millis();
+  const bool requested = (xEventGroupGetBits(app::events) & app::kBitAiRequest) != 0;
   ai::Context ctx{};
   {
     app::StateLock lock;
-    const auto &s = app::state;
+    auto &s = app::state;
+    if (!s.ai.autoEnabled) {
+      if (requested) {
+        xEventGroupClearBits(app::events, app::kBitAiRequest);
+        s.ai.pendingTriggerMask = 0;
+        s.ai.requestNotBeforeMs = 0;
+      }
+      return;
+    }
     if (!s.lamp.sensorReady || s.lamp.safe || s.lamp.away) return;
+    if (!aiScheduler.canRun(now, requested, s.ai.requestNotBeforeMs, cfg::kAiPeriodMs)) {
+      return;
+    }
+
     xEventGroupClearBits(app::events, app::kBitAiRequest);
+    const ai_logic::AiTrigger trigger =
+        requested ? s.ai.latestTrigger
+                  : (aiScheduler.hasSuccess ? ai_logic::AiTrigger::Periodic
+                                            : ai_logic::AiTrigger::Startup);
+    s.ai.pendingTriggerMask = 0;
+    s.ai.requestNotBeforeMs = 0;
+    s.ai.status = ai_logic::AiStatus::Thinking;
+    s.ai.lastError[0] = '\0';
+
     for (const auto &n : s.nodes) {
       if (n.used && n.id == cfg::kPrimaryNodeId) {
         ctx.lux = n.lux;
@@ -483,32 +597,75 @@ void maybeRunAi(bool online) {
       }
     }
     ctx.distMm = s.local.distMm;
+    ctx.distOk = s.local.distOk;
     ctx.presence = !s.lamp.away;
     ctx.mode = s.mode;
     for (int i = 0; i < 3; i++) ctx.filters[i] = s.lamp.filters[i];
+    ctx.filterManual = s.lamp.filterManual;
     ctx.pwm = s.lamp.pwm;
-    memcpy(ctx.feedback, s.feedback, sizeof(ctx.feedback));
-    ctx.feedbackCount = s.feedbackCount;
+    ctx.currentTargetLux = s.profile.targetLux;
+    ctx.baseTargetLux = s.ai.baseLux;
+    ctx.prefPct = s.prefPct;
+    ctx.trigger = trigger;
+    const auto &fbLog = s.modeFeedback[static_cast<unsigned>(s.mode)];
+    ctx.feedbackCount = fbLog.count;
+    memcpy(ctx.feedback, fbLog.entries, sizeof(ctx.feedback));
   }
-  lastAiMs = millis();
+  app::requestTelemetryNow();
+
   time_t t = time(nullptr);
   struct tm local;
   localtime_r(&t, &local);
-  ctx.hour = app::nowEpoch() ? local.tm_hour : 12;
+  ctx.timeSynced = app::nowEpoch() != 0;
+  ctx.hour = ctx.timeSynced ? local.tm_hour : 12;
+  ctx.minute = ctx.timeSynced ? local.tm_min : 0;
 
+  const ai::Result res = ai::requestProfile(ctx);
   app::ControlEvent ev{};
   ev.type = app::EventType::NewProfile;
   ev.mode = ctx.mode;
-  if (!ai::requestProfile(ctx, ev.profile)) {
-    ev.profile.fromAi = false;
-    Serial.println("[ai] unavailable, switching to rule-based profile");
+  bool sendEvent = false;
+  const uint32_t doneMs = millis();
+  if (res.ok) {
+    aiScheduler.onSuccess(doneMs);
+  } else {
+    aiScheduler.onError(doneMs, cfg::kAiPeriodMs, cfg::kAiRetryMinMs);
   }
-  xQueueSend(app::qControl, &ev, pdMS_TO_TICKS(100));
+  {
+    app::StateLock lock;
+    if (app::state.mode == ctx.mode && app::state.ai.autoEnabled) {
+      sendEvent = true;
+      app::state.ai.latencyMs = res.latencyMs;
+      if (res.ok) {
+        app::state.ai.status = ai_logic::AiStatus::Active;
+        app::state.ai.updatedEpoch = app::nowEpoch();
+        app::state.ai.lastError[0] = '\0';
+        strncpy(app::state.ai.reason, res.profile.reason, sizeof(app::state.ai.reason) - 1);
+        app::state.ai.reason[sizeof(app::state.ai.reason) - 1] = '\0';
+        ev.profile = res.profile;
+        ev.aiErrorFallback = false;
+      } else {
+        app::state.ai.status = ai_logic::AiStatus::Error;
+        strncpy(app::state.ai.lastError, res.error, sizeof(app::state.ai.lastError) - 1);
+        app::state.ai.lastError[sizeof(app::state.ai.lastError) - 1] = '\0';
+        const bool fallback = aiScheduler.backoff.shouldFallbackToRules(app::state.profile.fromAi);
+        if (fallback) app::state.ai.reason[0] = '\0';
+        ev.profile.fromAi = false;
+        ev.aiErrorFallback = fallback;
+        Serial.printf("[ai] unavailable (%s)%s\n", res.error,
+                      fallback ? ", switching to rule-based profile" : ", keeping AI profile");
+      }
+    }
+  }
+  if (sendEvent) {
+    xQueueSend(app::qControl, &ev, pdMS_TO_TICKS(100));
+    app::requestTelemetryNow();
+  }
 }
 
 void aiTask(void *) {
   // Keep the first request pending until Wi-Fi, time and sensor data are ready.
-  app::requestAiProfile();
+  app::requestAiProfile(ai_logic::AiTrigger::Startup, 0);
   for (;;) {
     maybeRunAi((xEventGroupGetBits(app::events) & app::kBitWifiUp) && timeValid());
     vTaskDelay(pdMS_TO_TICKS(200));
@@ -550,8 +707,12 @@ void task(void *) {
   mqtt.setBufferSize(4096);  // must exceed the largest payload (the gw/state snapshot) plus header
   mqtt.setKeepAlive(cfg::kMqttKeepAliveSec);
   mqtt.setSocketTimeout(5);
+  discordConfigured = alert_outbox::isValidDiscordWebhookUrl(DISCORD_WEBHOOK);
+  if (DISCORD_WEBHOOK[0] != '\0' && !discordConfigured) {
+    Serial.println("[cloud] DISCORD_WEBHOOK must start with https://, Discord alerts disabled");
+  }
   if (ai::enabled() &&
-      xTaskCreatePinnedToCore(aiTask, "lighting-ai", 12288, nullptr, 1, nullptr, 0) != pdPASS) {
+      xTaskCreatePinnedToCore(aiTask, "lighting-ai", 14336, nullptr, 1, nullptr, 0) != pdPASS) {
     Serial.println("[ai] Could not start worker, using rule-based profile");
   }
 
@@ -593,6 +754,12 @@ void task(void *) {
     if (mqttUp && millis() - lastStateMs > cfg::kStatePeriodMs) {
       lastStateMs = millis();
       publishState();
+    }
+
+    if (mqttUp && (xEventGroupGetBits(app::events) & app::kBitTelemetryDue) &&
+        millis() - lastGwTelemetryMs >= 250) {
+      xEventGroupClearBits(app::events, app::kBitTelemetryDue);
+      gwTelemetryDue = true;
     }
 
     if (mqttUp && (gwTelemetryDue || millis() - lastGwTelemetryMs >= cfg::kGwTelemetryPeriodMs)) {

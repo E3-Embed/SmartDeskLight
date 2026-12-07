@@ -2,6 +2,14 @@ export type Mode = "reading" | "coding" | "drawing";
 
 export type Feedback = "too_bright" | "too_dim";
 
+export type AiStatus =
+  | "disabled"
+  | "paused"
+  | "waiting"
+  | "thinking"
+  | "active"
+  | "error";
+
 export interface QueuedCommandsSummary {
   count: number;
   mode: Mode | null;
@@ -71,6 +79,17 @@ export interface GatewaySnapshot {
   target_lux?: number;
   target_cct?: number;
   ai?: number;
+  ai_auto?: number;
+  ai_status?: string;
+  ai_reason?: string;
+  ai_error?: string;
+  ai_ts?: number;
+  ai_ms?: number;
+  ai_base_lux?: number;
+  pref_pct?: number;
+  ai_suggestions?: number;
+  ai_accepted?: number;
+  ai_adjusted?: number;
   buffered?: number;
   dropped?: number;
   heap?: number;
@@ -105,6 +124,17 @@ export interface GatewayTelemetry {
   target_lux?: number;
   target_cct?: number;
   ai?: number;
+  ai_auto?: number;
+  ai_status?: string;
+  ai_reason?: string;
+  ai_error?: string;
+  ai_ts?: number;
+  ai_ms?: number;
+  ai_base_lux?: number;
+  pref_pct?: number;
+  ai_suggestions?: number;
+  ai_accepted?: number;
+  ai_adjusted?: number;
   diffuser?: number;
   nd?: number;
   warm?: number;

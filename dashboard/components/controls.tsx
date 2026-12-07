@@ -120,16 +120,42 @@ export function ModePanel({
 export function FeedbackPanel({
   onFeedback,
   cooldown,
+  prefPct = 0,
+  onResetPref,
   className = "",
 }: {
   onFeedback: (value: "too_bright" | "too_dim") => void;
   cooldown: number;
+  prefPct?: number;
+  onResetPref?: () => void;
   className?: string;
 }) {
   return (
     <section className={`card card-pad ${className}`}>
-      <SectionHead title="แสงไม่ถูกใจ?" en="Quick feedback" />
-      <div className="mt-2 grid grid-cols-2 gap-2">        <button
+      <SectionHead
+        title="แสงไม่ถูกใจ?"
+        en="Quick feedback"
+        right={
+          prefPct !== 0 ? (
+            <div className="flex items-center gap-1.5">
+              <span className="chip num text-[10.5px]">
+                ความชอบ {prefPct > 0 ? `+${prefPct}%` : `${prefPct}%`}
+              </span>
+              {onResetPref ? (
+                <button
+                  type="button"
+                  onClick={onResetPref}
+                  className="text-[10.5px] font-medium text-muted underline underline-offset-2 hover:text-ink"
+                >
+                  รีเซ็ต
+                </button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      />
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <button
           type="button"
           className="btn flex-col gap-0.5 py-1.5"
           onClick={() => onFeedback("too_bright")}

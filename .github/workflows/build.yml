@@ -25,6 +25,21 @@ jobs:
           tests/sensor_node_host/test.cpp -o /tmp/sensor-tests
       - name: Run sensor and communication tests
         run: /tmp/sensor-tests
+  gateway-ai-host-tests:
+    name: Gateway AI host tests (${{ matrix.std }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        std: [c++11, c++14]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile gateway AI logic against host tests
+        run: >-
+          g++ -std=${{ matrix.std }} -Wall -Wextra -Werror
+          -Ifirmware/gateway/src -Ifirmware/common
+          tests/gateway_ai_host/test.cpp -o /tmp/gateway-ai-tests
+      - name: Run gateway AI logic tests
+        run: /tmp/gateway-ai-tests
   build:
     name: Build ${{ matrix.project }}
     runs-on: ubuntu-latest

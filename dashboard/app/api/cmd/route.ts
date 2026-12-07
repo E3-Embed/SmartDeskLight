@@ -1,8 +1,9 @@
+import { aiControlError, parseAiCommand } from "@/lib/ai";
 import { derive } from "@/lib/derive";
 import { FILTERS, filterControlError, parseFilterCommand } from "@/lib/filters";
-import { mockFilterCommand, sendOrBufferMockCmd } from "@/lib/mock";
+import { mockAiCommand, mockFilterCommand, sendOrBufferMockCmd } from "@/lib/mock";
 import { ensureSource, sourceKind } from "@/lib/source";
-import { publishFilterCmd, sendOrBufferMqttCmd } from "@/lib/source/mqtt";
+import { publishDirectCmd, publishFilterCmd, sendOrBufferMqttCmd } from "@/lib/source/mqtt";
 import { snapshot } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -36,6 +37,21 @@ export async function POST(request: Request) {
   }
 
   const record = body as Record<string, unknown>;
+  if ("ai" in record || record.feedback === "reset") {
+    const command = parseAiCommand(record);
+    if (!command) {
+      return Response.json({ ok: false, error: "Invalid AI command" }, { status: 400 });
+    }
+    const state = derive(snapshot());
+    const blocked = aiControlError(state, command);
+    if (blocked) return Response.json({ ok: false, error: blocked }, { status: 409 });
+
+    const simulated = sourceKind() === "mock";
+    const sent = simulated ? mockAiCommand(command) : await publishDirectCmd(command);
+    if (!sent) return Response.json({ ok: false, error: "Lamp unavailable" }, { status: 503 });
+    return Response.json({ ok: true, simulated, command });
+  }
+
   if ("filter" in record) {
     const command = parseFilterCommand(record);
     if (!command) {

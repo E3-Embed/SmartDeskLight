@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -8,6 +9,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  aiControlError,
+  aiStatusMeta,
+  isAiCommandConfirmed,
+  type AiCommand,
+  type PendingAiCommand,
+} from "@/lib/ai";
 import { formatQueuedSummary } from "@/lib/command-buffer";
 import { derive, type Derived, type Tone } from "@/lib/derive";
 import { FILTERS } from "@/lib/filters";
@@ -772,31 +780,67 @@ function StudioLampStage({
   );
 }
 
+function formatRelativeEn(ms: number | null | undefined, now: number): string | null {
+  if (ms == null) return null;
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 5) return "just now";
+  if (s < 60) return `${s}s ago`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return `${min}m ago`;
+  return `${Math.floor(min / 60)}h ago`;
+}
+
+function aiSummaryCopy(derived: Derived): string {
+  if (derived.aiStatus === "error") {
+    const err = derived.aiError ? ` (${derived.aiError})` : "";
+    return derived.ai
+      ? `AI unavailable${err} · keeping last AI profile`
+      : `AI unavailable${err} · using rule fallback`;
+  }
+  if (derived.aiReason) return derived.aiReason;
+  if (derived.aiStatus === "disabled") return "Gateway has no AI API key · using local schedule";
+  if (derived.aiStatus === "paused") return "Paused · using local activity schedule";
+  if (derived.aiStatus === "thinking") return "Evaluating desk lux, color & feedback…";
+  return "Waiting for initial AI profile";
+}
+
 interface ControlsPanelProps {
   derived: Derived;
+  now: number;
   pendingMode: Mode | null;
+  aiBusy: boolean;
   queued: QueuedCommandsSummary;
   targetComfortRatio: number;
   modeEnergy: { label: string; wh: number | undefined }[];
   totalModeWh: number;
   onMode: (mode: Mode) => void;
   onFeedback: (feedback: "too_bright" | "too_dim") => void;
+  onAiCommand: (command: AiCommand) => void;
   showMobileNavLinks?: boolean;
 }
 
 function ControlsPanelContent({
   derived,
+  now,
   pendingMode,
+  aiBusy,
   queued,
   targetComfortRatio,
   modeEnergy,
   totalModeWh,
   onMode,
   onFeedback,
+  onAiCommand,
   showMobileNavLinks = false,
 }: ControlsPanelProps) {
   const effectiveMode = queued.mode ?? derived.mode;
   const activeScene = SCENES.find((s) => s.id === effectiveMode) ?? SCENES[0];
+  const aiMeta = aiStatusMeta(derived.aiStatus);
+  const toggleCommand: AiCommand = derived.aiAuto ? { ai: "off" } : { ai: "auto" };
+  const toggleBlocked = aiControlError(derived, toggleCommand);
+  const refreshBlocked = aiControlError(derived, { ai: "refresh" });
+  const resetBlocked = aiControlError(derived, { feedback: "reset" });
+  const updatedRel = formatRelativeEn(derived.aiUpdatedAt, now);
 
   return (
     <div className="flex flex-1 flex-col">
@@ -804,9 +848,7 @@ function ControlsPanelContent({
       <div>
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-[14px] font-medium text-ink">Lighting scene</h2>
-          <span className="text-[12px] text-muted">
-            {derived.ai ? "Adaptive AI" : "Auto schedule"}
-          </span>
+          <span className="text-[12px] text-muted">{aiMeta.en}</span>
         </div>
 
         <div
@@ -850,13 +892,90 @@ function ControlsPanelContent({
           <span>{activeScene.description}</span>
           <span className="num shrink-0">{formatKelvin(activeScene.k)} K target</span>
         </div>
+
+        {/* Adaptive AI status & controls */}
+        <div className="mt-4 rounded-xl border border-control-border bg-surface px-3.5 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-ink">
+              <StatusDot
+                tone={aiMeta.tone}
+                pulse={derived.aiStatus === "thinking" || aiBusy}
+              />
+              <span className="truncate">Adaptive AI</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onAiCommand(toggleCommand)}
+                disabled={aiBusy || toggleBlocked != null}
+                title={toggleBlocked ?? (derived.aiAuto ? "Switch to rules only" : "Enable AI auto-adjust")}
+                className={`focus-ring rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  derived.aiAuto
+                    ? "border-control-border-strong bg-raised text-ink hover:bg-inset"
+                    : "border-control-border bg-surface text-muted hover:text-ink"
+                }`}
+              >
+                {derived.aiAuto == null ? "AI · Legacy" : derived.aiAuto ? "AI On" : "Rules only"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onAiCommand({ ai: "refresh" })}
+                disabled={aiBusy || refreshBlocked != null}
+                title={refreshBlocked ?? "Ask AI to re-evaluate now"}
+                className="focus-ring rounded-md border border-control-border bg-surface px-2 py-1 text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {derived.aiStatus === "thinking" || aiBusy ? "Thinking…" : "Refresh"}
+              </button>
+            </div>
+          </div>
+
+          <p className="mt-2 text-[12.5px] leading-snug text-ink-secondary">
+            {aiSummaryCopy(derived)}
+          </p>
+
+          {(derived.aiBaseLux != null ||
+            derived.aiLatencyMs != null ||
+            derived.aiStats.acceptanceRate != null ||
+            updatedRel != null) ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
+              {derived.aiBaseLux != null ? (
+                <span className="num">Base {formatLux(derived.aiBaseLux)} lx</span>
+              ) : null}
+              {derived.aiLatencyMs != null ? (
+                <span className="num">· {(derived.aiLatencyMs / 1000).toFixed(1)}s</span>
+              ) : null}
+              {derived.aiStats.acceptanceRate != null ? (
+                <span className="num">· {derived.aiStats.acceptanceRate}% accepted</span>
+              ) : null}
+              {updatedRel != null ? <span className="num">· {updatedRel}</span> : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Section 2: Brightness Target */}
       <div className="mt-6 border-t border-hairline pt-6">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-[14px] font-medium text-ink">Brightness target</h3>
-          <span className="num text-[12px] text-muted">200–750 lx</span>
+          <div className="flex items-center gap-2 text-[12px]">
+            {derived.prefPct !== 0 ? (
+              <span className="flex items-center gap-1.5">
+                <span className="num text-ink-secondary">
+                  {derived.prefPct > 0 ? `+${derived.prefPct}%` : `${derived.prefPct}%`} saved
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onAiCommand({ feedback: "reset" })}
+                  disabled={aiBusy || resetBlocked != null}
+                  title={resetBlocked ?? "Reset brightness preference for this scene"}
+                  className="focus-ring rounded px-1 py-0.5 text-[11px] font-medium text-muted underline underline-offset-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Reset
+                </button>
+              </span>
+            ) : null}
+            <span className="num text-muted">200–750 lx</span>
+          </div>
         </div>
 
         <div className="mt-3 flex h-12 items-stretch overflow-hidden rounded-xl border border-control-border bg-surface">
@@ -921,7 +1040,7 @@ function ControlsPanelContent({
               Queued: {formatQueuedSummary(queued)} · sends when lamp is ready
             </span>
           ) : (
-            "Tap − or + to nudge target by 15%"
+            "Tap − or + to adjust by 15% · saved per scene & sent to AI"
           )}
         </p>
         <span className="sr-only" aria-live="polite">
@@ -1004,6 +1123,8 @@ export function UserStudioApp() {
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "alert" } | null>(null);
   const [alertToast, setAlertToast] = useState<Alert | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [aiSubmitting, setAiSubmitting] = useState(false);
+  const [pendingAi, setPendingAi] = useState<PendingAiCommand | null>(null);
 
   const sheetTriggerRef = useRef<HTMLButtonElement>(null);
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
@@ -1113,6 +1234,63 @@ export function UserStudioApp() {
     connectionOpen: live === "open",
     onToast: setToast,
   });
+
+  const aiConfirmed = pendingAi != null && isAiCommandConfirmed(pendingAi, derived);
+  const aiBusy = aiSubmitting || pendingAi != null;
+
+  useEffect(() => {
+    if (!pendingAi) return;
+    const timer = window.setTimeout(() => {
+      setPendingAi(null);
+      if (!aiConfirmed) {
+        setToast({ text: "Gateway did not confirm the AI command", tone: "alert" });
+        return;
+      }
+      const { command } = pendingAi;
+      if ("feedback" in command) {
+        setToast({ text: "Reset brightness preference for this scene", tone: "ok" });
+      } else if (command.ai === "off") {
+        setToast({ text: "AI paused · using local schedule", tone: "ok" });
+      } else if (command.ai === "auto") {
+        setToast({ text: "Adaptive AI enabled", tone: "ok" });
+      } else {
+        setToast({ text: "AI is updating the lighting profile", tone: "ok" });
+      }
+    }, aiConfirmed ? 0 : 8_000);
+    return () => window.clearTimeout(timer);
+  }, [pendingAi, aiConfirmed]);
+
+  const sendAiCommand = useCallback(
+    async (command: AiCommand) => {
+      setAiSubmitting(true);
+      try {
+        const response = await fetch("/api/cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+          signal: AbortSignal.timeout(5_000),
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!response.ok || !result.ok) {
+          setToast({ text: result.error ?? "AI command failed", tone: "alert" });
+          return;
+        }
+        setPendingAi({
+          command,
+          beforeUpdatedAt: derived.aiUpdatedAt,
+          beforeSuggestions: derived.aiStats.suggestions,
+        });
+      } catch {
+        setToast({ text: "Could not reach lamp server", tone: "alert" });
+      } finally {
+        setAiSubmitting(false);
+      }
+    },
+    [derived.aiStats.suggestions, derived.aiUpdatedAt],
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -1380,13 +1558,16 @@ export function UserStudioApp() {
         >
           <ControlsPanelContent
             derived={derived}
+            now={now}
             pendingMode={pendingMode}
+            aiBusy={aiBusy}
             queued={queued}
             targetComfortRatio={targetComfortRatio}
             modeEnergy={modeEnergy}
             totalModeWh={totalModeWh}
             onMode={sendMode}
             onFeedback={sendFeedback}
+            onAiCommand={sendAiCommand}
           />
         </aside>
       </div>
@@ -1468,13 +1649,16 @@ export function UserStudioApp() {
 
             <ControlsPanelContent
               derived={derived}
+              now={now}
               pendingMode={pendingMode}
+              aiBusy={aiBusy}
               queued={queued}
               targetComfortRatio={targetComfortRatio}
               modeEnergy={modeEnergy}
               totalModeWh={totalModeWh}
               onMode={sendMode}
               onFeedback={sendFeedback}
+              onAiCommand={sendAiCommand}
               showMobileNavLinks
             />
           </div>

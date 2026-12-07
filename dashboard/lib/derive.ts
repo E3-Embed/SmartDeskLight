@@ -1,6 +1,6 @@
 import { clamp } from "./format";
 import { NODE_ID, SENSOR_STATUS_FRESH_S } from "./topics";
-import type { Mode, PublicState } from "./types";
+import type { AiStatus, Mode, PublicState } from "./types";
 
 export type LampState =
   | "waiting"
@@ -58,6 +58,20 @@ export interface Derived {
   presenceSource: PresenceSource | null;
   safe: boolean;
   ai: boolean;
+  aiAuto: boolean | null;
+  aiStatus: AiStatus;
+  aiReason: string | null;
+  aiError: string | null;
+  aiUpdatedAt: number | null;
+  aiLatencyMs: number | null;
+  aiBaseLux: number | null;
+  prefPct: number;
+  aiStats: {
+    suggestions: number;
+    accepted: number;
+    adjusted: number;
+    acceptanceRate: number | null;
+  };
   distanceMm: number | null;
   distOk: boolean;
   tofOk: boolean | null;
@@ -82,6 +96,18 @@ export interface Derived {
 
 const MODE_VALUES: Mode[] = ["reading", "coding", "drawing"];
 const PRESENCE_SOURCES: PresenceSource[] = ["pir", "tof", "pir+tof", "none"];
+const AI_STATUS_VALUES: AiStatus[] = [
+  "disabled",
+  "paused",
+  "waiting",
+  "thinking",
+  "active",
+  "error",
+];
+
+export function asAiStatus(value: unknown): AiStatus | null {
+  return AI_STATUS_VALUES.includes(value as AiStatus) ? (value as AiStatus) : null;
+}
 
 export function asMode(value: unknown): Mode {
   return MODE_VALUES.includes(value as Mode) ? (value as Mode) : "reading";
@@ -186,6 +212,47 @@ export function derive(state: PublicState, now = Date.now()): Derived {
   const voltage = liveGateway?.bus_V ?? snapshot?.bus_V ?? null;
   const currentMa = liveGateway?.current_mA ?? snapshot?.current_mA ?? null;
 
+  const ai = control.ai === 1;
+  const aiAuto = typeof control.ai_auto === "number" ? control.ai_auto === 1 : null;
+  const aiStatus =
+    asAiStatus(control.ai_status) ??
+    (aiAuto === false ? "paused" : ai ? "active" : "waiting");
+  const aiReason =
+    typeof control.ai_reason === "string" && control.ai_reason.trim().length > 0
+      ? control.ai_reason.trim()
+      : null;
+  const aiError =
+    typeof control.ai_error === "string" && control.ai_error.trim().length > 0
+      ? control.ai_error.trim()
+      : null;
+  const aiUpdatedAt =
+    typeof control.ai_ts === "number" && control.ai_ts > 0 ? control.ai_ts * 1000 : null;
+  const aiLatencyMs =
+    typeof control.ai_ms === "number" && control.ai_ms > 0 ? control.ai_ms : null;
+  const aiBaseLux =
+    typeof control.ai_base_lux === "number" && control.ai_base_lux > 0
+      ? control.ai_base_lux
+      : null;
+  const prefPct =
+    typeof control.pref_pct === "number" && Number.isFinite(control.pref_pct)
+      ? Math.round(control.pref_pct)
+      : 0;
+  const suggestions =
+    typeof control.ai_suggestions === "number" && control.ai_suggestions >= 0
+      ? Math.round(control.ai_suggestions)
+      : 0;
+  const accepted =
+    typeof control.ai_accepted === "number" && control.ai_accepted >= 0
+      ? Math.round(control.ai_accepted)
+      : 0;
+  const adjusted =
+    typeof control.ai_adjusted === "number" && control.ai_adjusted >= 0
+      ? Math.round(control.ai_adjusted)
+      : 0;
+  const decided = accepted + adjusted;
+  const acceptanceRate =
+    suggestions > 0 && decided > 0 ? clamp(Math.round((accepted / decided) * 100), 0, 100) : null;
+
   return {
     state: lampState,
     meta: STATE_META[lampState],
@@ -204,7 +271,21 @@ export function derive(state: PublicState, now = Date.now()): Derived {
     presence,
     presenceSource,
     safe,
-    ai: control.ai === 1,
+    ai,
+    aiAuto,
+    aiStatus,
+    aiReason,
+    aiError,
+    aiUpdatedAt,
+    aiLatencyMs,
+    aiBaseLux,
+    prefPct,
+    aiStats: {
+      suggestions,
+      accepted,
+      adjusted,
+      acceptanceRate,
+    },
     distanceMm,
     distOk,
     tofOk,

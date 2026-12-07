@@ -49,7 +49,7 @@ constexpr float kMinTargetLux = 200.0f;  // AI output is clamped to this range
 constexpr float kMaxTargetLux = 750.0f;
 constexpr uint8_t kPrimaryNodeId = 1;    // node whose lux closes the loop
 constexpr uint32_t kNodeStaleMs = 10000; // no packet for 10 s -> sensor fault
-constexpr uint32_t kNodeLostMs = 30000;  // no packet for 30 s -> "node lost" alert
+constexpr uint32_t kNodeLostMs = 30000;  // non-primary node silent for 30 s -> "node lost" alert
 constexpr uint32_t kPresenceTimeoutMs = 5UL * 60UL * 1000UL;  // dim when nobody is at the desk
 constexpr int kWarmStartHour = 20;
 constexpr int kWarmEndHour = 6;
@@ -115,8 +115,22 @@ constexpr uint32_t kGwTelemetryPeriodMs = 1000;   // gateway health on @msg/sdl/
 // long the retained Last Will on @msg/sdl/gw/status takes to flip to "offline".
 constexpr uint16_t kMqttKeepAliveSec = 30;
 constexpr uint32_t kAiPeriodMs = 5UL * 60UL * 1000UL;
+constexpr uint32_t kAiFeedbackDebounceMs = 1500;
+constexpr uint32_t kAiRetryMinMs = 15000;
 constexpr int kBufferSlots = 300;        // store-and-forward: ~5 min of 1 Hz readings (~11 kB)
-constexpr const char *kAiModel = "gemini-3.5-flash-lite";  // ~2 s per request; 2.5 models are closed to new users
+constexpr int kAlertTextMax = 112;
+constexpr int kAlertBacklogSlots = 16;
+constexpr uint32_t kAlertMaxAgeMs = 15UL * 60UL * 1000UL;  // drop undelivered alerts older than 15 min
+constexpr uint32_t kDiscordMinIntervalMs = 1000;          // pace webhook POSTs to stay under rate limits
+constexpr uint32_t kDiscordRetryMs = 15000;               // default backoff after transient Discord errors
+constexpr uint32_t kDiscordRetryMaxMs = 60000;            // cap Retry-After delay
+constexpr uint8_t kDiscordMaxAttempts = 3;                // max Discord attempts per alert
+// OpenRouter by default; override in secrets.h via LLM_API_URL / LLM_MODEL for any OpenAI-compatible provider.
+constexpr const char *kAiEndpoint = "https://openrouter.ai/api/v1/chat/completions";
+constexpr const char *kAiModel = "deepseek/deepseek-v4.1-flash-1017";
+constexpr uint16_t kAiMaxTokens = 300;   // keep OpenRouter credit reservation small
+constexpr const char *kAiAppUrl = "https://github.com/E3-Embed/SmartDeskLight";
+constexpr const char *kAiAppTitle = "SmartDeskLight";
 constexpr long kUtcOffsetSec = 7L * 3600L;  // Asia/Bangkok
 // Canonical MQTT topic standard:
 //   data topics    @msg/sdl/<source>/<kind>   source = gw | sensor

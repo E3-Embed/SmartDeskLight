@@ -95,6 +95,16 @@ TCS34725 ที่ 100.8 ms / gain 16x และเป็น 0 ทั้งห�
 | `away` | `1` เมื่อโคมอยู่ใน Standby หลังไม่พบคนที่โต๊ะ 5 นาทีและยังได้รับค่าแสงสด มิฉะนั้นเป็น `0` |
 | `sensor_ready` | `1` เมื่อ Gateway มีค่า lux ที่ใช้ได้จาก Sensor Node หลักและมีอายุไม่เกิน 10 วินาที มิฉะนั้นเป็น `0` |
 | `sensor_offline` | `1` เมื่อค่า lux ล่าสุดเก่ากว่า 10 วินาที หรือยังไม่มีค่าแรกหลังเริ่มงานควบคุมเกิน 10 วินาที มิฉะนั้นเป็น `0` |
+| `ai` | `1` เมื่อโปรไฟล์ปัจจุบันมาจาก AI, `0` เมื่อใช้กฎสำรอง |
+| `ai_auto` | `1` เมื่อเปิด AI ปรับแสงอัตโนมัติ, `0` เมื่อผู้ใช้พัก AI (`paused`) |
+| `ai_status` | สถานะ AI: `"disabled"` \| `"paused"` \| `"waiting"` \| `"thinking"` \| `"active"` \| `"error"` |
+| `ai_reason` | คำอธิบายสั้นๆ ล่าสุดจาก AI (`""` เมื่อใช้กฎสำรอง) |
+| `ai_error` | สาเหตุความขัดข้องล่าสุดเมื่อ `ai_status="error"` (`""` เมื่อปกติ) |
+| `ai_ts` | epoch วินาทีของโปรไฟล์ AI ล่าสุด (`0` ถ้ายังไม่เคยสำเร็จ) |
+| `ai_ms` | เวลาประมวลผลคำขอ LLM ล่าสุด (ms) |
+| `ai_base_lux` | เป้าความสว่างพื้นฐานก่อนคูณความชอบของผู้ใช้ |
+| `pref_pct` | ตัวคูณความชอบความสว่างของโหมดปัจจุบันในหน่วยเปอร์เซ็นต์ (เช่น `-15`, `0`, `+15`) |
+| `ai_suggestions` / `ai_accepted` / `ai_adjusted` | ตัวนับคำแนะนำ AI, จำนวนที่ยอมรับโดยไม่แก้ และจำนวนที่ถูกปรับ |
 
 Bitmask ทั้งสองใช้บิตเดียวกัน โดยบิต 0 (ค่า `1`) คือ Soft diffuser (`diffuser`)
 บิต 1 (ค่า `2`) คือ Glare shield (`nd`) และบิต 2 (ค่า `4`) คือ Warm filter (`warm`)
@@ -111,8 +121,11 @@ Bitmask ทั้งสองใช้บิตเดียวกัน โด�
  "power_coding_mW":2900,"power_drawing_mW":0,
  "diffuser":1,"nd":1,"warm":0,"filter_ready":7,"filter_manual":2,
  "pwm":180,"safe":0,"away":0,"sensor_ready":1,"sensor_offline":0,"mode":"reading",
- "target_lux":500,"target_cct":4000,"ai":0,"buffered":0,"dropped":0,
- "heap":182296,"uptime_s":1541}
+ "target_lux":425,"target_cct":4000,"ai":1,"ai_auto":1,"ai_status":"active",
+ "ai_reason":"Engaged ND glare shield after too-bright feedback","ai_error":"",
+ "ai_ts":1795003810,"ai_ms":1180,"ai_base_lux":500,"pref_pct":-15,
+ "ai_suggestions":4,"ai_accepted":3,"ai_adjusted":1,
+ "buffered":0,"dropped":0,"heap":182296,"uptime_s":1541}
 ```
 
 `ts` เป็น epoch วินาทีของเกตเวย์ (0 จนกว่า NTP จะ sync) — ใช้จัดลำดับ/คำนวณอายุข้อมูลได้
@@ -138,6 +151,10 @@ Gateway ใช้สถานะ PIR จาก heartbeat ที่ได้ร�
 | `{"filter":"nd","enabled":true}` | เลื่อน Glare shield เข้าทางแสงและค้างใน Manual |
 | `{"filter":"nd","enabled":false}` | เลื่อน Glare shield ออกจากทางแสงและค้างใน Manual |
 | `{"filter":"auto"}` | Resume Auto คืนการควบคุมทั้งสามชั้นให้โปรไฟล์ปัจจุบัน |
+| `{"ai":"refresh"}` | ขอให้ AI ประเมินและปรับโปรไฟล์แสงใหม่ทันที |
+| `{"ai":"auto"}` | เปิด AI ปรับแสงอัตโนมัติ (บันทึกใน NVS) |
+| `{"ai":"off"}` | พัก AI แล้วใช้โปรไฟล์ตามกฎในเครื่อง (บันทึกใน NVS) |
+| `{"feedback":"reset"}` | รีเซ็ตตัวคูณความชอบความสว่างและประวัติ feedback ของโหมดปัจจุบัน |
 
 `filter` ใช้ `nd`, `warm` หรือ `diffuser` เพื่อเลือกชั้น และ `enabled` ต้องเป็น JSON boolean
 Gateway รับคำสั่งขยับเมื่อมีค่าแสงสด ฟิลเตอร์พร้อม และ Safety stop ไม่ทำงาน
@@ -145,14 +162,25 @@ Dashboard ส่งคำสั่งทดสอบด้วย QoS 0 แบบ
 ให้ดูบิตของชั้นนั้นใน `filter_manual` ประกอบกับ `diffuser`, `nd` หรือ `warm`
 ซึ่งจะอัปเดตเมื่อพัลส์ถึงตำแหน่งที่สั่ง หลัง Resume Auto ค่า `filter_manual` จะกลับเป็น `0`
 
-## เกตเวย์ ↔ AI · HTTPS
+## เกตเวย์ ↔ AI · HTTPS (OpenAI-compatible `/chat/completions`)
+
+เกตเวย์ส่งคำขอไปยัง endpoint แบบ OpenAI Chat Completions (ค่าเริ่มต้นคือ OpenRouter: `https://openrouter.ai/api/v1/chat/completions` โมเดล `deepseek/deepseek-v4.1-flash-1017` โดยใช้ `OPENROUTER_API_KEY` หรือระบุ `LLM_API_URL` คู่กับ `LLM_API_KEY` / `LLM_MODEL` ใน `secrets.h` เพื่อใช้ผู้ให้บริการอื่นอย่าง OpenAI, Groq, Gemini หรือเซิร์ฟเวอร์ `http://` ใน LAN อย่าง Ollama/vLLM):
 
 ```json
-// request
-{"lux":412,"cct":4300,"dist_mm":550,"presence":1,"activity":"reading",
- "filters":[1,0,0],"pwm":180,"feedback":[{"t":"21:40","v":"too_bright"}]}
+// request (POST /chat/completions)
+{
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "stream": false,
+  "max_tokens": 300,
+  "reasoning": {"enabled": false},
+  "messages": [
+    {"role": "system", "content": "<system prompt>"},
+    {"role": "user", "content": "Situation: {\"activity\":\"reading\",\"trigger\":\"feedback\",\"hour\":21,\"minute\":40,\"time_synced\":true,\"desk_lux\":412,\"desk_cct\":4300,\"user_distance_mm\":550,\"user_present\":true,\"current_filters\":[1,0,0],\"current_pwm\":180,\"current_target_lux\":425,\"base_target_lux\":500,\"brightness_pref_pct\":-15,\"feedback\":[{\"t\":\"21:40\",\"v\":\"too_bright\"}]}"}
+  ],
+  "response_format": {"type": "json_object"}
+}
 
-// response
+// response (choices[0].message.content)
 {"target_lux":450,"target_cct":4000,"filters":[1,0,1],"reason":"evening reading, user found it too bright"}
 ```
 

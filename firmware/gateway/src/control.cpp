@@ -2,8 +2,11 @@
 
 #include <Preferences.h>
 #include <math.h>
+#include <string.h>
 #include <time.h>
 
+#include "ai_client.h"
+#include "ai_logic.h"
 #include "lamp.h"
 
 namespace control {
@@ -11,23 +14,25 @@ namespace {
 
 app::Profile baseProfile;
 bool glareShieldOn = false;
+bool aiAuto = true;
 float brightnessScale[3] = {1.0f, 1.0f, 1.0f};
 Preferences brightnessPreferences;
 bool preferencesReady = false;
+ai_logic::AiAcceptanceTracker acceptance;
 
 // Allow any valid base profile to reach the full target range through feedback.
 constexpr float kMinBrightnessScale = cfg::kMinTargetLux / cfg::kMaxTargetLux;
 constexpr float kMaxBrightnessScale = cfg::kMaxTargetLux / cfg::kMinTargetLux;
 
-constexpr float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+constexpr float clampf(float v, float lo, float hi) { return ai_logic::clampf(v, lo, hi); }
 
 constexpr float scaledTargetLux(float baseLux, float scale) {
-  return clampf(baseLux * scale, cfg::kMinTargetLux, cfg::kMaxTargetLux);
+  return ai_logic::scaledTargetLux(baseLux, scale, cfg::kMinTargetLux, cfg::kMaxTargetLux);
 }
 
 constexpr float adjustedBrightnessScale(float scale, int8_t feedback) {
-  return clampf(scale * (1.0f - feedback * cfg::kFeedbackStep), kMinBrightnessScale,
-                kMaxBrightnessScale);
+  return ai_logic::adjustedBrightnessScale(scale, feedback, cfg::kFeedbackStep,
+                                           kMinBrightnessScale, kMaxBrightnessScale);
 }
 
 // A dimmer press below the lux floor still reduces the saved preference by 15%.
@@ -53,6 +58,8 @@ app::Profile ruleProfile(app::Mode mode) {
     p.targetLux = 700;
     p.targetCct = 5000;
   }
+  p.fromAi = false;
+  p.reason[0] = '\0';
   return p;
 }
 
@@ -68,13 +75,30 @@ float preferredLux(app::Mode mode) {
 }
 
 app::Profile activeProfile(app::Mode mode) {
-  app::Profile p = baseProfile;
-  p.targetLux = preferredLux(mode);
-  p.filters[lamp::kNd] = glareShieldOn;
-  const int hour = currentHour();
-  p.filters[lamp::kWarm] = hour >= cfg::kWarmStartHour || hour < cfg::kWarmEndHour;
-  if (p.filters[lamp::kWarm]) p.targetCct = 3000;
+  const ai_logic::ResolvedProfile resolved = ai_logic::resolveActiveProfile(
+      baseProfile.targetLux, baseProfile.targetCct, baseProfile.filters, baseProfile.fromAi,
+      glareShieldOn, brightnessScale[static_cast<unsigned>(mode)], currentHour(),
+      cfg::kWarmStartHour, cfg::kWarmEndHour, cfg::kMinTargetLux, cfg::kMaxTargetLux);
+  app::Profile p;
+  p.targetLux = resolved.targetLux;
+  p.targetCct = resolved.targetCct;
+  for (int i = 0; i < 3; i++) p.filters[i] = resolved.filters[i];
+  p.fromAi = resolved.fromAi;
+  if (p.fromAi) {
+    strncpy(p.reason, baseProfile.reason, sizeof(p.reason) - 1);
+    p.reason[sizeof(p.reason) - 1] = '\0';
+  }
   return p;
+}
+
+void syncAiStateLocked(app::Mode mode) {
+  app::state.prefPct = static_cast<int16_t>(
+      ai_logic::preferencePercent(brightnessScale[static_cast<unsigned>(mode)]));
+  app::state.ai.autoEnabled = aiAuto;
+  app::state.ai.baseLux = baseProfile.targetLux;
+  app::state.ai.suggestions = acceptance.suggestions;
+  app::state.ai.accepted = acceptance.accepted;
+  app::state.ai.adjusted = acceptance.adjusted;
 }
 
 void loadBrightnessPreferences() {
@@ -83,6 +107,7 @@ void loadBrightnessPreferences() {
     Serial.println("[control] Brightness preferences unavailable");
     return;
   }
+  aiAuto = brightnessPreferences.getBool("ai_auto", true);
   for (unsigned i = 0; i < 3; i++) {
     const float scale = brightnessPreferences.getFloat(app::modeName(static_cast<app::Mode>(i)),
                                                       1.0f);
@@ -90,13 +115,6 @@ void loadBrightnessPreferences() {
       brightnessScale[i] = clampf(scale, kMinBrightnessScale, kMaxBrightnessScale);
     }
   }
-}
-
-void pushFeedback(int8_t fb) {
-  auto &s = app::state;
-  for (int i = cfg::kFeedbackHistory - 1; i > 0; i--) s.feedback[i] = s.feedback[i - 1];
-  s.feedback[0] = fb;
-  if (s.feedbackCount < cfg::kFeedbackHistory) s.feedbackCount++;
 }
 
 struct Readings {
@@ -197,58 +215,146 @@ void handleEvent(const app::ControlEvent &ev) {
         app::StateLock lock;
         app::state.lamp.safe = !app::state.lamp.safe;
         nowSafe = app::state.lamp.safe;
+        if (!nowSafe && aiAuto && ai::enabled()) {
+          app::requestAiProfileLocked(ai_logic::AiTrigger::Return, 0);
+        }
       }
       if (nowSafe) {
         lamp::enterSafeState();
         app::raiseAlert("Stop button pressed: lamp in safe state");
       } else {
         app::raiseAlert("Stop released: automatic control resumed");
-        app::requestAiProfile();
       }
+      app::requestTelemetryNow();
       break;
     }
     case app::EventType::SetMode: {
       {
         app::StateLock lock;
+        acceptance.onModeChanged(millis());
         app::state.mode = ev.mode;
+        selectProfile(ruleProfile(ev.mode));
+        app::state.ai.reason[0] = '\0';
+        app::state.ai.lastError[0] = '\0';
+        if (aiAuto && ai::enabled()) {
+          app::state.ai.status = ai_logic::AiStatus::Waiting;
+          app::requestAiProfileLocked(ai_logic::AiTrigger::Mode, 0);
+        } else {
+          app::state.ai.status = aiAuto ? ai_logic::AiStatus::Disabled : ai_logic::AiStatus::Paused;
+        }
+        syncAiStateLocked(ev.mode);
+        app::state.profile = activeProfile(ev.mode);
       }
-      selectProfile(ruleProfile(ev.mode));
-      app::requestAiProfile();
+      app::requestTelemetryNow();
       Serial.printf("[control] mode -> %s\n", app::modeName(ev.mode));
       break;
     }
     case app::EventType::Feedback: {
       app::Mode mode;
+      float savedScale = 1.0f;
       {
         app::StateLock lock;
         mode = app::state.mode;
-        pushFeedback(ev.feedback);
-      }
-      float &savedScale = brightnessScale[static_cast<unsigned>(mode)];
-      const float scale = adjustedBrightnessScale(savedScale, ev.feedback);
-      if (scale != savedScale) {
-        savedScale = scale;
-        if (preferencesReady && !brightnessPreferences.putFloat(app::modeName(mode), scale)) {
-          Serial.println("[control] Could not save brightness preference");
+        const unsigned idx = static_cast<unsigned>(mode);
+        acceptance.onFeedback();
+        app::state.modeFeedback[idx].push(ev.feedback, app::nowEpoch());
+        float &stored = brightnessScale[idx];
+        const float scale = adjustedBrightnessScale(stored, ev.feedback);
+        if (scale != stored) {
+          stored = scale;
+          if (preferencesReady && !brightnessPreferences.putFloat(app::modeName(mode), scale)) {
+            Serial.println("[control] Could not save brightness preference");
+          }
         }
+        savedScale = stored;
+        if (aiAuto && ai::enabled()) {
+          app::requestAiProfileLocked(ai_logic::AiTrigger::Feedback, cfg::kAiFeedbackDebounceMs);
+        }
+        syncAiStateLocked(mode);
+        app::state.profile = activeProfile(mode);
       }
-      app::requestAiProfile();
-      Serial.printf("[control] %s feedback %+d -> preference %+.0f%%, target %.0f lux\n",
-                    app::modeName(mode), ev.feedback, (savedScale - 1.0f) * 100.0f,
+      app::requestTelemetryNow();
+      Serial.printf("[control] %s feedback %+d -> preference %+d%%, target %.0f lux\n",
+                    app::modeName(mode), ev.feedback, ai_logic::preferencePercent(savedScale),
                     preferredLux(mode));
       break;
     }
-    case app::EventType::NewProfile: {
+    case app::EventType::ResetPreference: {
+      app::Mode mode;
       {
         app::StateLock lock;
-        if (ev.mode != app::state.mode) break;
+        mode = app::state.mode;
+        const unsigned idx = static_cast<unsigned>(mode);
+        brightnessScale[idx] = 1.0f;
+        if (preferencesReady && !brightnessPreferences.putFloat(app::modeName(mode), 1.0f)) {
+          Serial.println("[control] Could not reset brightness preference");
+        }
+        app::state.modeFeedback[idx].clear();
+        if (aiAuto && ai::enabled()) {
+          app::requestAiProfileLocked(ai_logic::AiTrigger::Feedback, 0);
+        }
+        syncAiStateLocked(mode);
+        app::state.profile = activeProfile(mode);
       }
-      if (ev.profile.fromAi) {
-        selectProfile(ev.profile);
-      } else if (baseProfile.fromAi) {
-        selectProfile(ruleProfile(ev.mode));
+      app::requestTelemetryNow();
+      Serial.printf("[control] %s brightness preference reset\n", app::modeName(mode));
+      break;
+    }
+    case app::EventType::SetAiAuto: {
+      app::Mode mode;
+      {
+        app::StateLock lock;
+        aiAuto = ev.aiAuto;
+        if (preferencesReady && !brightnessPreferences.putBool("ai_auto", aiAuto)) {
+          Serial.println("[control] Could not save ai_auto setting");
+        }
+        mode = app::state.mode;
+        app::state.ai.lastError[0] = '\0';
+        if (!aiAuto) {
+          acceptance.onRuleFallback();
+          selectProfile(ruleProfile(mode));
+          app::state.ai.reason[0] = '\0';
+          app::state.ai.pendingTriggerMask = 0;
+          app::state.ai.requestNotBeforeMs = 0;
+          xEventGroupClearBits(app::events, app::kBitAiRequest);
+          app::state.ai.status = ai_logic::AiStatus::Paused;
+        } else if (ai::enabled()) {
+          app::state.ai.status = baseProfile.fromAi ? ai_logic::AiStatus::Active
+                                                    : ai_logic::AiStatus::Waiting;
+          app::requestAiProfileLocked(ai_logic::AiTrigger::Manual, 0);
+        } else {
+          app::state.ai.status = ai_logic::AiStatus::Disabled;
+        }
+        syncAiStateLocked(mode);
+        app::state.profile = activeProfile(mode);
       }
-      Serial.printf("[control] target %.0f lux (%s)\n", preferredLux(ev.mode),
+      app::requestTelemetryNow();
+      Serial.printf("[control] AI auto -> %s\n", aiAuto ? "on" : "off");
+      break;
+    }
+    case app::EventType::NewProfile: {
+      bool applied = false;
+      app::Mode mode = ev.mode;
+      {
+        app::StateLock lock;
+        if (ev.mode != app::state.mode || !aiAuto) break;
+        if (ev.profile.fromAi) {
+          selectProfile(ev.profile);
+          acceptance.onAiApplied(millis());
+          strncpy(app::state.ai.reason, baseProfile.reason, sizeof(app::state.ai.reason) - 1);
+          app::state.ai.reason[sizeof(app::state.ai.reason) - 1] = '\0';
+          applied = true;
+        } else if (ev.aiErrorFallback && baseProfile.fromAi) {
+          acceptance.onRuleFallback();
+          selectProfile(ruleProfile(ev.mode));
+          app::state.ai.reason[0] = '\0';
+          applied = true;
+        }
+        syncAiStateLocked(ev.mode);
+        app::state.profile = activeProfile(ev.mode);
+      }
+      if (applied) app::requestTelemetryNow();
+      Serial.printf("[control] target %.0f lux (%s)\n", preferredLux(mode),
                     baseProfile.fromAi ? "AI" : "rules");
       break;
     }
@@ -276,6 +382,14 @@ void task(void *) {
   {
     app::StateLock lock;
     selectProfile(ruleProfile(app::state.mode));
+    if (!ai::enabled()) {
+      app::state.ai.status = ai_logic::AiStatus::Disabled;
+    } else if (!aiAuto) {
+      app::state.ai.status = ai_logic::AiStatus::Paused;
+    } else {
+      app::state.ai.status = ai_logic::AiStatus::Waiting;
+    }
+    syncAiStateLocked(app::state.mode);
     app::state.profile = activeProfile(app::state.mode);
   }
   bool sensorFault = false;
@@ -317,6 +431,8 @@ void task(void *) {
       l.away = !safe && r.nodeFresh && !r.someoneThere;
       l.sensorReady = r.nodeFresh;
       l.sensorOffline = sensorOffline;
+      acceptance.onTick(now, !safe && r.nodeFresh && r.someoneThere && baseProfile.fromAi);
+      syncAiStateLocked(app::state.mode);
       profile = activeProfile(app::state.mode);
       app::state.profile = profile;
     }
@@ -349,7 +465,9 @@ void task(void *) {
     }
     if (away) {
       away = false;
-      app::requestAiProfile();
+      if (aiAuto && ai::enabled()) {
+        app::requestAiProfile(ai_logic::AiTrigger::Return, 0);
+      }
     }
 
     // ---- closed loop: proportional step on PWM, filters from the profile

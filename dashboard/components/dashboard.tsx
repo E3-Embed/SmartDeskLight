@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { isAiCommandConfirmed, type AiCommand, type PendingAiCommand } from "@/lib/ai";
 import { derive } from "@/lib/derive";
 import { formatClock } from "@/lib/format";
 import { rangeById } from "@/lib/history";
@@ -128,6 +129,8 @@ export function Dashboard() {
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "alert" } | null>(null);
   const [dismissedAlert, setDismissedAlert] = useState<string | null>(null);
   const [rawOpen, setRawOpen] = useState(false);
+  const [aiSubmitting, setAiSubmitting] = useState(false);
+  const [pendingAi, setPendingAi] = useState<PendingAiCommand | null>(null);
 
   useEffect(() => {
     if (!mounted) return;
@@ -305,6 +308,67 @@ export function Dashboard() {
     }
   }, []);
 
+  const aiConfirmed = pendingAi != null && isAiCommandConfirmed(pendingAi, derived);
+  const aiBusy = aiSubmitting || pendingAi != null;
+
+  useEffect(() => {
+    if (!pendingAi) return;
+    const timer = window.setTimeout(() => {
+      setPendingAi(null);
+      if (!aiConfirmed) {
+        setToast({ text: "เกตเวย์ไม่ยืนยันคำสั่ง AI ภายใน 8 วิ", tone: "alert" });
+        return;
+      }
+      const { command } = pendingAi;
+      if ("feedback" in command) {
+        setToast({ text: "รีเซ็ตความชอบความสว่างของโหมดนี้แล้ว", tone: "ok" });
+      } else if (command.ai === "off") {
+        setToast({ text: "พัก AI · ใช้โปรไฟล์ตามกฎ", tone: "ok" });
+      } else if (command.ai === "auto") {
+        setToast({ text: "เปิด AI ปรับแสงอัตโนมัติแล้ว", tone: "ok" });
+      } else {
+        setToast({ text: "เกตเวย์กำลังขอโปรไฟล์ใหม่จาก AI", tone: "ok" });
+      }
+    }, aiConfirmed ? 0 : 8_000);
+    return () => window.clearTimeout(timer);
+  }, [pendingAi, aiConfirmed]);
+
+  const handleAiCommand = useCallback(
+    async (command: AiCommand) => {
+      setAiSubmitting(true);
+      try {
+        const response = await fetch("/api/cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+          signal: AbortSignal.timeout(5_000),
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!response.ok || !data.ok) {
+          setToast({ text: data.error ?? "ส่งคำสั่ง AI ไม่สำเร็จ", tone: "alert" });
+          return;
+        }
+        setPendingAi({
+          command,
+          beforeUpdatedAt: derived.aiUpdatedAt,
+          beforeSuggestions: derived.aiStats.suggestions,
+        });
+      } catch {
+        setToast({ text: "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้", tone: "alert" });
+      } finally {
+        setAiSubmitting(false);
+      }
+    },
+    [derived.aiStats.suggestions, derived.aiUpdatedAt],
+  );
+
+  const handleResetPref = useCallback(() => {
+    void handleAiCommand({ feedback: "reset" });
+  }, [handleAiCommand]);
+
   const changeLayout = useCallback((next: LayoutId) => {
     try {
       const url = new URL(window.location.href);
@@ -324,7 +388,16 @@ export function Dashboard() {
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
   const showBanner = latestAlert != null && latestAlert.id !== dismissedAlert;
 
-  const lamp = <LampCard derived={derived} state={state} samples={samples} now={now} />;
+  const lamp = (
+    <LampCard
+      derived={derived}
+      state={state}
+      samples={samples}
+      now={now}
+      onAiCommand={handleAiCommand}
+      aiBusy={aiBusy}
+    />
+  );
   const charts = (
     <>
       <LuxPanel
@@ -349,7 +422,14 @@ export function Dashboard() {
   const mode = (
     <ModePanel mode={derived.mode} pending={pending?.value ?? null} onMode={handleMode} />
   );
-  const feedback = <FeedbackPanel onFeedback={handleFeedback} cooldown={cooldown} />;
+  const feedback = (
+    <FeedbackPanel
+      onFeedback={handleFeedback}
+      cooldown={cooldown}
+      prefPct={derived.prefPct}
+      onResetPref={handleResetPref}
+    />
+  );
   const safe = <SafeNote />;
   const healthChecks = [
     {
@@ -438,6 +518,8 @@ export function Dashboard() {
                   className="w-[248px] shrink-0"
                   onFeedback={handleFeedback}
                   cooldown={cooldown}
+                  prefPct={derived.prefPct}
+                  onResetPref={handleResetPref}
                 />
               </div>
               {alerts("h-[104px] shrink-0", true)}

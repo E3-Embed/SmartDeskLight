@@ -4,6 +4,7 @@
 #include <esp_now.h>
 #include <string.h>
 
+#include "alert_outbox.h"
 #include "app.h"
 
 namespace espnow_link {
@@ -94,21 +95,28 @@ app::NodeState *nodeSlot(uint8_t id) {
 // Returns true if this packet is new; false if it is a retry we already have.
 bool updateNodeTable(const SdlTelemetry &pkt) {
   if (!sdlValidLux(pkt.lux)) return false;
-  app::StateLock lock;
-  app::NodeState *slot = nodeSlot(pkt.node_id);
-  if (!slot) return false;
+  bool recovered = false;
+  {
+    app::StateLock lock;
+    app::NodeState *slot = nodeSlot(pkt.node_id);
+    if (!slot) return false;
 
-  // A node that rebooted starts again at seq 1, so only treat equal seq as a duplicate.
-  if (slot->received > 0 && pkt.seq == slot->lastSeq) {
-    slot->duplicates++;
-    return false;
+    // A node that rebooted starts again at seq 1, so only treat equal seq as a duplicate.
+    if (slot->received > 0 && pkt.seq == slot->lastSeq) {
+      slot->duplicates++;
+      return false;
+    }
+    slot->lastSeq = pkt.seq;
+    slot->lastSeenMs = millis();
+    slot->received++;
+    slot->lux = pkt.lux;
+    slot->cct = pkt.cct;
+    if (slot->lostAlerted) {
+      slot->lostAlerted = false;
+      recovered = slot->id != cfg::kPrimaryNodeId;
+    }
   }
-  slot->lastSeq = pkt.seq;
-  slot->lastSeenMs = millis();
-  slot->received++;
-  slot->lux = pkt.lux;
-  slot->cct = pkt.cct;
-  slot->lostAlerted = false;
+  if (recovered) app::raiseAlert("Sensor node %u back online", pkt.node_id);
   return true;
 }
 
@@ -116,6 +124,7 @@ bool updateNodeTable(const SdlTelemetry &pkt) {
 // node without sensor readings as stale instead of closing the loop on a stale/zero lux.
 void updateNodeSys(const SdlSysStatus &pkt) {
   app::NodeState copy;
+  bool recovered = false;
   {
     app::StateLock lock;
     app::NodeState *slot = nodeSlot(pkt.node_id);
@@ -131,8 +140,13 @@ void updateNodeSys(const SdlSysStatus &pkt) {
     slot->resetReason = pkt.reset_reason;
     slot->nodeChannel = pkt.channel;
     slot->tempCdeg = pkt.temp_cdeg;
+    if (slot->lostAlerted) {
+      slot->lostAlerted = false;
+      recovered = slot->id != cfg::kPrimaryNodeId;
+    }
     copy = *slot;
   }
+  if (recovered) app::raiseAlert("Sensor node %u back online", copy.id);
   Serial.printf("[espnow] node %u heartbeat: up=%lus heap=%lu min=%lu ch=%u reset=%u temp=%.1fC tx=%lu/%lu\n",
                 copy.id, static_cast<unsigned long>(copy.uptimeS),
                 static_cast<unsigned long>(copy.freeHeap / 1024),
@@ -141,6 +155,27 @@ void updateNodeSys(const SdlSysStatus &pkt) {
                 static_cast<unsigned>(copy.resetReason), copy.tempCdeg / 10.0f,
                 static_cast<unsigned long>(copy.txAcked),
                 static_cast<unsigned long>(copy.txAttempts));
+}
+
+void checkLostNodes() {
+  uint8_t lostIds[cfg::kMaxNodes];
+  int lostCount = 0;
+  const uint32_t now = millis();
+  {
+    app::StateLock lock;
+    for (auto &n : app::state.nodes) {
+      if (!n.used || n.id == cfg::kPrimaryNodeId || n.lostAlerted) continue;
+      if (alert_outbox::isNodeTimedOut(n.received > 0, n.lastSeenMs, n.sysSeen, n.lastSysMs, now,
+                                       cfg::kNodeLostMs)) {
+        n.lostAlerted = true;
+        lostIds[lostCount++] = n.id;
+      }
+    }
+  }
+  for (int i = 0; i < lostCount; ++i) {
+    app::raiseAlert("Sensor node %u lost (no packet for %u s)", lostIds[i],
+                    static_cast<unsigned>(cfg::kNodeLostMs / 1000));
+  }
 }
 
 }  // namespace
@@ -155,6 +190,7 @@ bool begin() {
 void rxTask(void *) {
   SdlTelemetry pkt;
   SdlSysStatus sys;
+  uint32_t lastLossCheckMs = millis();
   for (;;) {
     // Wake on a reading, but poll often enough that a heartbeat is never held up by silence
     // on the telemetry queue.
@@ -178,6 +214,11 @@ void rxTask(void *) {
       if (xQueueSend(app::qCloudSys, &rec, 0) != pdTRUE) {
         Serial.println("[espnow] cloud sys queue full, heartbeat dropped");
       }
+    }
+    const uint32_t now = millis();
+    if (now - lastLossCheckMs >= 1000) {
+      lastLossCheckMs = now;
+      checkLostNodes();
     }
   }
 }
