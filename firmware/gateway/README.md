@@ -2,17 +2,21 @@
 
 ผู้รับผิดชอบ: นรินธร ยางงาม — Embedded Developer (Gateway & Cloud)
 
-เกตเวย์รับค่าจากโหนดเซนเซอร์ผ่าน ESP-NOW อ่านเซนเซอร์ของตัวเอง ควบคุมโคมไฟแบบวงปิด และสื่อสารกับ EMQX (self-hosted), LLM API และ Discord
+เกตเวย์รับค่าจากโหนดเซนเซอร์ผ่าน ESP-NOW อ่านเซนเซอร์ของตัวเอง ควบคุมโคมไฟแบบวงปิด และสื่อสารกับ EMQX (self-hosted) ผ่าน MQTTS, OpenRouter (LLM) และ Discord ผ่าน HTTPS
 
 ## Task
+
+`setup()` ใน `src/main.cpp` สร้าง task 5 ตัวแรกในตาราง ส่วน `lighting-ai` สร้างโดย CloudTask และ `sim` สร้างเฉพาะเมื่อเปิดโหนดจำลอง
 
 | Task | Priority | Core | ไฟล์ | หน้าที่ |
 |---|:-:|:-:|---|---|
 | `ControlTask` | 4 | 1 | `src/control.cpp` | เหตุการณ์ปุ่มหยุด, สถานะปลอดภัย, ควบคุมแบบวงปิดจาก lux ที่วัดได้ (ฟิลเตอร์ + PWM) |
 | `EspNowRxTask` | 3 | 1 | `src/espnow_link.cpp` | ดึงแพ็กเก็ต ESP-NOW, ตัดแพ็กเก็ตซ้ำด้วย `(node_id, seq)`, ตารางโหนด |
 | `SensorTask` | 2 | 1 | `src/sensors.cpp` | อ่าน VL53L0X และ INA219 ทุก 200 ms รวมผลระยะกับ PIR ที่ส่งมาใน heartbeat ของโหนดหลัก และเริ่มเซนเซอร์ที่หลุดใหม่ทุก 5 วินาที |
-| `CloudTask` | 1 | 0 | `src/cloud.cpp` | Wi-Fi, MQTTS, เก็บแล้วส่งต่อ, state snapshot, คำสั่ง, AI, การแจ้งเตือน |
+| `CloudTask` | 1 | 0 | `src/cloud.cpp` | Wi-Fi, NTP, MQTTS, เก็บแล้วส่งต่อ, state snapshot, คำสั่ง, การแจ้งเตือน (ไม่สร้างเมื่อ `kLocalLinkTest = true`) |
 | `StatusLedTask` | 1 | 1 | `src/status_led.cpp` | LED RGB บนบอร์ด (WS2812 GPIO48): ขาวกะพริบครั้งเดียว=บูต, ขาวค่อยๆ สว่าง=กำลังต่อ Wi-Fi, แดง=ต่อ Wi-Fi ไม่ได้, ฟ้า=รอ NTP, เหลือง=รอ MQTT, ม่วงแดง=โหนดเงียบ, ม่วง=โหนดยังอยู่แต่ยังไม่มีค่าที่วัดได้, เขียว=ปกติ, น้ำเงิน=สถานะปลอดภัย |
+| `lighting-ai` | 1 | 0 | `src/cloud.cpp`, `src/ai_client.cpp` | สร้างโดย CloudTask เมื่อตั้งคีย์ AI: ส่งคำขอ HTTPS ไปยัง OpenRouter (`cfg::kAiModel`) แยกจากงาน MQTT |
+| `sim` | 1 | 1 | `src/espnow_link.cpp` | โหนดจำลอง สร้างเฉพาะเมื่อ `cfg::kSimulatedNodes > 0` |
 | `loop()` | 1 | 1 | `src/main.cpp` | LED สถานะภายนอก GPIO2 (ติดค้าง = เชื่อมคลาวด์ได้, กะพริบ = ออฟไลน์) |
 
 **เหตุผลของ priority:** ความปลอดภัยและการควบคุมต้องไม่รอเครือข่าย `ControlTask` จึงสูงสุด รองลงมาคือ `EspNowRxTask` เพื่อไม่ให้คิววิทยุ 32 ช่องล้น เซนเซอร์อ่านเป็นรอบและไม่เร่งด่วน ส่วนงานคลาวด์ (TLS, HTTP) อาจบล็อกได้หลายวินาที จึงต่ำสุดและแยกไปทำงานบน core 0 ตัวเดียว
@@ -43,10 +47,12 @@
 | `src/sensors.h/.cpp` | SensorTask |
 | `src/control.h/.cpp` | ControlTask, โปรไฟล์ตามกฎ, จำกัดค่าที่ได้จาก AI |
 | `src/ai_logic.h` | state machine, backoff, acceptance tracker, JSON extraction และ active profile ที่ทดสอบบน host ได้ |
-| `src/ai_client.h/.cpp` | ส่งคำขอไปยัง OpenAI-compatible `/chat/completions` API และแปลง JSON |
+| `src/ai_client.h/.cpp` | ส่งคำขอไปยัง OpenRouter `/chat/completions` (รูปแบบ OpenAI-compatible) และแปลง JSON |
+| `src/alert_outbox.h` | คิวแจ้งเตือน Discord/MQTT, cooldown, อ่าน `Retry-After` และ timeout ของโหนดรอง (ทดสอบบน host ได้) |
 | `src/cloud.h/.cpp` | CloudTask: MQTTS, backlog, state snapshot, คำสั่ง, Discord |
 | `src/ring_buffer.h` | FIFO ขนาดคงที่สำหรับเก็บแล้วส่งต่อ |
 | `src/status_led.h/.cpp` | LED RGB บนบอร์ด แสดงสถานะลิงก์และสถานะปลอดภัย |
+| `src/wifi_link.h/.cpp` | ตัวจัดการ Wi-Fi แบบแยก task — ตอนนี้ถูก comment ไว้ทั้งไฟล์และไม่ได้คอมไพล์ใช้งาน |
 
 ## ลูปควบคุม
 
@@ -83,21 +89,21 @@ Gateway บันทึกพัลส์ล่าสุดของแต่ล
 
 Warm filter เข้าระหว่าง 20:00–06:00 ตามเวลาไทยเมื่อซิงก์เวลาแล้ว ปุ่ม Too bright คูณตัวคูณความชอบเดิมด้วย 0.85 และ Too dim คูณด้วย 1.15 โดยบันทึกตัวคูณแยกตามโหมดใน NVS ค่าเป้าหมายที่ใช้ควบคุมคือค่าเป้าหมายพื้นฐานคูณด้วยความชอบ โดยจำกัดผลไว้ที่ 200–750 lx
 
-ถ้าตั้งค่า LLM endpoint/คีย์ (เช่น OpenAI, OpenRouter, Groq, Gemini หรือ `http://` ใน LAN) ระบบขอโปรไฟล์ครั้งแรกเมื่อโคมอยู่ในโหมดใช้งาน เชื่อมต่อ Wi-Fi ซิงก์เวลาแล้ว และได้รับค่าแสงสดจาก Sensor Node จากนั้นขอทุก 5 นาทีขณะใช้งาน รวมถึงเมื่อเปลี่ยนโหมด ได้รับ feedback (debounce 1.5 วินาทีเพื่อรวมการกดถี่ๆ เป็นคำขอเดียว) หรือสั่ง `{"ai":"refresh"}` ประวัติ feedback แยกตามโหมดพร้อมเวลา (`HH:MM`) และใช้เพื่อเลือกฟิลเตอร์ ส่วน Gateway นำตัวคูณความชอบไปใช้กับค่าเป้าหมายพื้นฐานและบันทึกสถานะ AI เปิด/พัก (`ai_auto`) ไว้ใน NVS หากคำขอ AI ล้มเหลวจะถอยเวลาลองใหม่แบบ backoff (`15s → 30s → 60s → 5m`) และสลับไปใช้กฎในเครื่องเมื่อพลาดต่อเนื่อง พร้อมนับอัตราการยอมรับคำแนะนำ (`ai_suggestions`, `ai_accepted`, `ai_adjusted`) Auto Glare Shield จะถอด ND เมื่อ PWM อยู่ที่ 100% แล้วยังมืดเกินช่วงยอมรับ และใส่ ND เมื่อ PWM อยู่ที่ 0% แล้วยังสว่างเกินช่วงยอมรับ
+ถ้าตั้งคีย์ OpenRouter (โมเดลตาม `cfg::kAiModel` ใน `config.h`) หรือ endpoint แบบ OpenAI-compatible อื่น ระบบขอโปรไฟล์ครั้งแรกเมื่อโคมอยู่ในโหมดใช้งาน เชื่อมต่อ Wi-Fi ซิงก์เวลาแล้ว และได้รับค่าแสงสดจาก Sensor Node จากนั้นขอทุก 5 นาทีขณะใช้งาน รวมถึงเมื่อเปลี่ยนโหมด ได้รับ feedback (debounce 1.5 วินาทีเพื่อรวมการกดถี่ๆ เป็นคำขอเดียว) หรือสั่ง `{"ai":"refresh"}` ประวัติ feedback แยกตามโหมดพร้อมเวลา (`HH:MM`) และใช้เพื่อเลือกฟิลเตอร์ ส่วน Gateway นำตัวคูณความชอบไปใช้กับค่าเป้าหมายพื้นฐานและบันทึกสถานะ AI เปิด/พัก (`ai_auto`) ไว้ใน NVS หากคำขอ AI ล้มเหลวจะถอยเวลาลองใหม่แบบ backoff (`15s → 30s → 60s → 5m`) และสลับไปใช้กฎในเครื่องเมื่อพลาดต่อเนื่อง พร้อมนับอัตราการยอมรับคำแนะนำ (`ai_suggestions`, `ai_accepted`, `ai_adjusted`) Auto Glare Shield จะถอด ND เมื่อ PWM อยู่ที่ 100% แล้วยังมืดเกินช่วงยอมรับ และใส่ ND เมื่อ PWM อยู่ที่ 0% แล้วยังสว่างเกินช่วงยอมรับ
 
 ## Embedded Engineering Depth ในเฟิร์มแวร์นี้
 
 | หัวข้อ | อยู่ที่ | สิ่งที่ต้องแสดงตอนเดโม |
 |---|---|---|
-| E1 RTOS | `main.cpp`, `app.h` | 4 task, priority, queue, mutex, event group |
+| E1 RTOS | `main.cpp`, `app.h` | 5 task ใน `main.cpp` + `lighting-ai`, priority, queue, mutex, event group |
 | E2 Interrupt | `main.cpp` `onStopButton()` | ISR ทำแค่ debounce และส่งเหตุการณ์ ส่วน `ControlTask` เป็นผู้ทำงานจริง |
 | E4 Reliable comms | `espnow_link.cpp`, `cloud.cpp`, `ring_buffer.h` | ACK + ตัวนับแพ็กเก็ตซ้ำ; ถอด Wi-Fi แล้วค่าจะถูกเก็บในบัฟเฟอร์ (`buffered` ใน `@msg/sdl/gw/state`) จากนั้นส่งต่อตามลำดับ |
-| E5 Security | `cloud.cpp` `ensureMqtt()`, `ca_bundle.h` | MQTTS พอร์ต 8883 ตรวจใบรับรองของ broker ด้วย CA bundle ที่ฝังมากับ ESP32 (`ca::useBuiltin()`) **ก่อน**ส่ง token; รอ NTP ให้ตรงก่อนทุกครั้งเพราะการตรวจลูกโซ่ใช้เวลาระบบ; ข้อมูลลับอยู่ใน `secrets.h` ที่ git ไม่ติดตามเท่านั้น |
+| E5 Security | `cloud.cpp` `ensureMqtt()`, `ca_bundle.h`, `ai_client.cpp` | MQTTS พอร์ต 8883 ตรวจใบรับรองของ broker ด้วย CA bundle ที่ฝังมากับ ESP32 (`ca::useBuiltin()`) **ก่อน**ส่ง token; รอ NTP ให้ตรงก่อนทุกครั้งเพราะการตรวจลูกโซ่ใช้เวลาระบบ; ข้อมูลลับอยู่ใน `secrets.h` ที่ git ไม่ติดตามเท่านั้น |
 | E8 Own driver | `ina219.cpp` | คณิตศาสตร์การ calibrate, การอ่านรีจิสเตอร์; เทียบกับมัลติมิเตอร์ / logic analyzer |
 
 ## การตั้งค่า
 
-1. **บรอคเกอร์ MQTT:** โปรเจกต์ใช้ EMQX ที่รันเอง (`infra/docker-compose.yml`) มี NPMplus เป็นตัว terminate TLS ที่พอร์ต 8883 ตั้ง host ใน `cfg::kMqttHost` (`src/config.h`) และใส่ username / password ของ device ใน `include/secrets.h` (คัดลอกจาก `secrets.example.h`) — ตัวแปรยังใช้ชื่อ `NETPIE_TOKEN` / `NETPIE_SECRET` ตามของเดิม ส่วน client id คือ `cfg::kDeviceName` (`sdl-gateway`)
+1. **บรอคเกอร์ MQTT:** โปรเจกต์ใช้ EMQX ที่รันเอง (`infra/docker-compose.yml`) มี NPMplus เป็นตัว terminate TLS ที่พอร์ต 8883 ตั้ง host ใน `cfg::kMqttHost` (`src/config.h`) และใส่ username / password ของ device ใน `include/secrets.h` (คัดลอกจาก `secrets.example.h`) — มาโครใน `secrets.h` ยังชื่อ `NETPIE_TOKEN` (username) / `NETPIE_SECRET` (password) เพื่อให้ไฟล์ secrets เดิมใช้ต่อได้ แต่ค่าเป็นบัญชีของ EMQX ส่วน client id คือ `cfg::kDeviceName` (`sdl-gateway`)
 2. **ตรวจใบรับรอง (E5):** NPMplus ออกใบรับรองด้วย ACME ซึ่งต่อลูกโซ่ถึง root สาธารณะที่มีอยู่ใน CA bundle ที่ฝังมากับ Arduino core เฟิร์มแวร์จึงเรียก `ca::useBuiltin()` ไม่ต้องมีไฟล์ PEM หรือ pin fingerprint ตรวจเองได้ด้วย
    `openssl s_client -connect gw.embed.rachatat.com:8883 -servername gw.embed.rachatat.com </dev/null | openssl x509 -noout -issuer`
    การตรวจลูกโซ่ใช้เวลาระบบเทียบวันหมดอายุ เกตเวย์จึงรอ NTP ซิงก์สำเร็จก่อนเปิด TLS ทุกครั้ง (ถ้าไม่สำเร็จใน 60 วินาทีจะตั้ง SNTP ใหม่)
@@ -106,7 +112,7 @@ Warm filter เข้าระหว่าง 20:00–06:00 ตามเวล�
 5. **โหนดเซนเซอร์:** ไม่ต้องตั้ง MAC หรือช่อง Wi-Fi ของเกตเวย์ล่วงหน้า โหนดจะ broadcast heartbeat ไล่ช่อง 1–13 หาเกตเวย์ เรียนรู้ MAC จาก ACK แล้วสลับเป็น unicast และสแกนใหม่เองถ้าเงียบเกิน 15 วินาที (รายละเอียดใน `docs/protocols.md`)
 6. บิลด์และแฟลช: `pio run -d firmware/gateway -t upload && pio device monitor -d firmware/gateway`
 
-**หมายเหตุ TLS:** ทุกปลายทาง HTTPS (EMQX 8883, LLM API, Discord) ตรวจใบรับรองด้วย CA bundle ที่ฝังมากับ ESP32 ไม่มีการเรียก `setInsecure()` ในบิลด์ปกติ สำหรับการดีบักบนเครื่องตัวเองเท่านั้นที่บิลด์ด้วย `-DALLOW_INSECURE_TLS` เพื่อข้ามการตรวจ — ห้ามใช้ในการเดโม
+**หมายเหตุ TLS:** ทุกปลายทาง TLS (EMQX 8883, OpenRouter, Discord) ตรวจใบรับรองด้วย CA bundle ที่ฝังมากับ ESP32 ไม่มีการเรียก `setInsecure()` ในบิลด์ปกติ สำหรับการดีบักบนเครื่องตัวเองเท่านั้นที่บิลด์ด้วย `-DALLOW_INSECURE_TLS` เพื่อข้ามการตรวจ — ห้ามใช้ในการเดโม
 
 ### Topic ของ MQTT
 
@@ -123,7 +129,7 @@ Warm filter เข้าระหว่าง 20:00–06:00 ตามเวล�
 | `@msg/sdl/gw/status` | เกตเวย์ → คลาวด์ (retained) | `"online"` / `"offline"` — `online` ส่งตอนเชื่อมต่อสำเร็จ ส่วน `offline` เป็น MQTT Last Will ที่ broker ส่งแทนเมื่อเกตเวย์ขาดการเชื่อมต่อเกิน keepalive 30 วินาที แดชบอร์ดจึงรู้สถานะลิงก์ทันทีที่ subscribe |
 | `@msg/sdl/sensor/status` | เกตเวย์ → คลาวด์ (retained) | presence ของโหนด: `{"ts":…,"N1":"online"}` — เขียนแทนโหนดที่ไม่มี MQTT session; `online` เมื่อมี heartbeat/ค่าที่วัดได้ภายใน 10 วินาที, `offline` เมื่อเงียบกว่านั้น; เขียนซ้ำเมื่อเปลี่ยน, ตอนเชื่อมต่อใหม่ และทุก 30 วินาที |
 
-ทั้งหมดเป็น topic MQTT ธรรมดาบน EMQX ของเรา (`@` นำหน้าได้ตามสเปก) จึงไม่ต้องลงทะเบียน alias แบบ NETPIE อีก topic ของข้อมูลใช้รูปแบบ `@msg/sdl/<source>/<kind>` (`source` = `gw` หรือ `sensor`; `kind` = `telemetry`, `health`, `state`, `status`) ส่วนคำสั่ง/แจ้งเตือนเป็น `@msg/sdl/cmd` กับ `@msg/sdl/alert` — ชื่อทั้งหมดมาจาก `cfg::kTopic*` ใน `config.h` ฝ่ายเดียว จำไว้ว่า compose เปิดเฉพาะ 1883 บน loopback — client ภายนอกต้องผ่าน NPMplus ที่พอร์ต 8883 (TLS) หรือ wss
+ทั้งหมดเป็น topic MQTT ธรรมดาบน EMQX ของเรา (`@` นำหน้าได้ตามสเปก) จึงไม่ต้องลงทะเบียน alias ใดๆ topic ของข้อมูลใช้รูปแบบ `@msg/sdl/<source>/<kind>` (`source` = `gw` หรือ `sensor`; `kind` = `telemetry`, `health`, `state`, `status`) ส่วนคำสั่ง/แจ้งเตือนเป็น `@msg/sdl/cmd` กับ `@msg/sdl/alert` — ชื่อทั้งหมดมาจาก `cfg::kTopic*` ใน `config.h` ฝ่ายเดียว จำไว้ว่า compose เปิดเฉพาะ 1883 บน loopback — client ภายนอกต้องผ่าน NPMplus ที่พอร์ต 8883 (TLS) หรือ wss
 
 เฟิร์มแวร์ publish ด้วย QoS 0 และ retain เฉพาะ `@msg/sdl/gw/status` กับ `@msg/sdl/sensor/status`; heartbeat ของโหนดไม่ได้ถูกเก็บย้อนหลังตอนออฟไลน์ (ค่าล่าสุดยังอยู่ใน `@msg/sdl/gw/state`)
 
