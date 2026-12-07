@@ -42,7 +42,8 @@
 | `src/espnow_link.h/.cpp` | รับ ESP-NOW + ตอบ ACK, ตารางโหนด, โหนดจำลอง |
 | `src/sensors.h/.cpp` | SensorTask |
 | `src/control.h/.cpp` | ControlTask, โปรไฟล์ตามกฎ, จำกัดค่าที่ได้จาก AI |
-| `src/ai_client.h/.cpp` | ส่งคำขอไปยัง Gemini API และแปลง JSON |
+| `src/ai_logic.h` | state machine, backoff, acceptance tracker, JSON extraction และ active profile ที่ทดสอบบน host ได้ |
+| `src/ai_client.h/.cpp` | ส่งคำขอไปยัง OpenAI-compatible `/chat/completions` API และแปลง JSON |
 | `src/cloud.h/.cpp` | CloudTask: MQTTS, backlog, state snapshot, คำสั่ง, Discord |
 | `src/ring_buffer.h` | FIFO ขนาดคงที่สำหรับเก็บแล้วส่งต่อ |
 | `src/status_led.h/.cpp` | LED RGB บนบอร์ด แสดงสถานะลิงก์และสถานะปลอดภัย |
@@ -82,7 +83,7 @@ Gateway บันทึกพัลส์ล่าสุดของแต่ล
 
 Warm filter เข้าระหว่าง 20:00–06:00 ตามเวลาไทยเมื่อซิงก์เวลาแล้ว ปุ่ม Too bright คูณตัวคูณความชอบเดิมด้วย 0.85 และ Too dim คูณด้วย 1.15 โดยบันทึกตัวคูณแยกตามโหมดใน NVS ค่าเป้าหมายที่ใช้ควบคุมคือค่าเป้าหมายพื้นฐานคูณด้วยความชอบ โดยจำกัดผลไว้ที่ 200–750 lx
 
-ถ้าใส่ Gemini API key ระบบขอโปรไฟล์ครั้งแรกเมื่อโคมอยู่ในโหมดใช้งาน เชื่อมต่อ Wi-Fi ซิงก์เวลาแล้ว และได้รับค่าแสงสดจาก Sensor Node จากนั้นขอทุก 5 นาทีขณะใช้งาน รวมถึงเมื่อเปลี่ยนโหมดหรือได้รับ feedback Gemini ใช้ feedback เพื่อเลือกฟิลเตอร์ ส่วน Gateway นำตัวคูณความชอบไปใช้กับค่าเป้าหมายพื้นฐาน หลังรีบูตหรือเมื่อขอโปรไฟล์ไม่สำเร็จ Gateway ใช้ค่าเป้าหมายตามกฎในเครื่องกับตัวคูณเดิมของโหมด Auto Glare Shield จะถอด ND เมื่อ PWM อยู่ที่ 100% แล้วยังมืดเกินช่วงยอมรับ และใส่ ND เมื่อ PWM อยู่ที่ 0% แล้วยังสว่างเกินช่วงยอมรับ
+ถ้าตั้งค่า LLM endpoint/คีย์ (เช่น OpenAI, OpenRouter, Groq, Gemini หรือ `http://` ใน LAN) ระบบขอโปรไฟล์ครั้งแรกเมื่อโคมอยู่ในโหมดใช้งาน เชื่อมต่อ Wi-Fi ซิงก์เวลาแล้ว และได้รับค่าแสงสดจาก Sensor Node จากนั้นขอทุก 5 นาทีขณะใช้งาน รวมถึงเมื่อเปลี่ยนโหมด ได้รับ feedback (debounce 1.5 วินาทีเพื่อรวมการกดถี่ๆ เป็นคำขอเดียว) หรือสั่ง `{"ai":"refresh"}` ประวัติ feedback แยกตามโหมดพร้อมเวลา (`HH:MM`) และใช้เพื่อเลือกฟิลเตอร์ ส่วน Gateway นำตัวคูณความชอบไปใช้กับค่าเป้าหมายพื้นฐานและบันทึกสถานะ AI เปิด/พัก (`ai_auto`) ไว้ใน NVS หากคำขอ AI ล้มเหลวจะถอยเวลาลองใหม่แบบ backoff (`15s → 30s → 60s → 5m`) และสลับไปใช้กฎในเครื่องเมื่อพลาดต่อเนื่อง พร้อมนับอัตราการยอมรับคำแนะนำ (`ai_suggestions`, `ai_accepted`, `ai_adjusted`) Auto Glare Shield จะถอด ND เมื่อ PWM อยู่ที่ 100% แล้วยังมืดเกินช่วงยอมรับ และใส่ ND เมื่อ PWM อยู่ที่ 0% แล้วยังสว่างเกินช่วงยอมรับ
 
 ## Embedded Engineering Depth ในเฟิร์มแวร์นี้
 
@@ -100,12 +101,12 @@ Warm filter เข้าระหว่าง 20:00–06:00 ตามเวล�
 2. **ตรวจใบรับรอง (E5):** NPMplus ออกใบรับรองด้วย ACME ซึ่งต่อลูกโซ่ถึง root สาธารณะที่มีอยู่ใน CA bundle ที่ฝังมากับ Arduino core เฟิร์มแวร์จึงเรียก `ca::useBuiltin()` ไม่ต้องมีไฟล์ PEM หรือ pin fingerprint ตรวจเองได้ด้วย
    `openssl s_client -connect gw.embed.rachatat.com:8883 -servername gw.embed.rachatat.com </dev/null | openssl x509 -noout -issuer`
    การตรวจลูกโซ่ใช้เวลาระบบเทียบวันหมดอายุ เกตเวย์จึงรอ NTP ซิงก์สำเร็จก่อนเปิด TLS ทุกครั้ง (ถ้าไม่สำเร็จใน 60 วินาทีจะตั้ง SNTP ใหม่)
-3. **AI:** ใส่ Gemini API key ใน `LLM_API_KEY` (เว้นว่าง = ใช้โปรไฟล์ตามกฎอย่างเดียว) ชื่อโมเดลอยู่ที่ `cfg::kAiModel`
+3. **AI (OpenRouter / OpenAI-compatible):** ใส่คีย์ OpenRouter (`sk-or-v1-...`) ใน `LLM_API_KEY` (เว้นว่างกับ `https://` = ใช้โปรไฟล์ตามกฎอย่างเดียว) และตั้ง `LLM_API_URL` / `LLM_MODEL` ใน `include/secrets.h` หากต้องการเปลี่ยนโมเดลหรือผู้ให้บริการ (ค่าเริ่มต้นคือ OpenRouter `deepseek/deepseek-v4.1-flash-1017` ใน `cfg::kAiEndpoint` และ `cfg::kAiModel`)
 4. **Discord:** สร้าง webhook ของช่องแชตแล้วใส่ URL ใน `DISCORD_WEBHOOK`
 5. **โหนดเซนเซอร์:** ไม่ต้องตั้ง MAC หรือช่อง Wi-Fi ของเกตเวย์ล่วงหน้า โหนดจะ broadcast heartbeat ไล่ช่อง 1–13 หาเกตเวย์ เรียนรู้ MAC จาก ACK แล้วสลับเป็น unicast และสแกนใหม่เองถ้าเงียบเกิน 15 วินาที (รายละเอียดใน `docs/protocols.md`)
 6. บิลด์และแฟลช: `pio run -d firmware/gateway -t upload && pio device monitor -d firmware/gateway`
 
-**หมายเหตุ TLS:** ทุกปลายทาง (EMQX 8883, Gemini, Discord) ตรวจใบรับรองด้วย CA bundle ที่ฝังมากับ ESP32 ไม่มีการเรียก `setInsecure()` ในบิลด์ปกติ สำหรับการดีบักบนเครื่องตัวเองเท่านั้นที่บิลด์ด้วย `-DALLOW_INSECURE_TLS` เพื่อข้ามการตรวจ — ห้ามใช้ในการเดโม
+**หมายเหตุ TLS:** ทุกปลายทาง HTTPS (EMQX 8883, LLM API, Discord) ตรวจใบรับรองด้วย CA bundle ที่ฝังมากับ ESP32 ไม่มีการเรียก `setInsecure()` ในบิลด์ปกติ สำหรับการดีบักบนเครื่องตัวเองเท่านั้นที่บิลด์ด้วย `-DALLOW_INSECURE_TLS` เพื่อข้ามการตรวจ — ห้ามใช้ในการเดโม
 
 ### Topic ของ MQTT
 
@@ -117,7 +118,7 @@ Warm filter เข้าระหว่าง 20:00–06:00 ตามเวล�
 | `@msg/sdl/sensor/telemetry` | เกตเวย์ → คลาวด์ ทุกชุดค่าที่อ่านได้ | ค่าที่วัดได้ของโหนด: `node_id, seq, ts, node_ms, lux, r, g, b, c, cct` — `node_id` (`N1`, `N2`, …) บอกว่าเป็นโหนดไหน; payload มีเฉพาะค่าที่วัดได้ ไม่มี heartbeat ปน |
 | `@msg/sdl/sensor/health` | เกตเวย์ → คลาวด์ ทุก heartbeat (2 วินาที) | สุขภาพบอร์ดของโหนด: `node_id, seq, ts, node_ms, uptime_s, heap, heap_min, wifi_ch, reset, temp_c, tx_acked, tx_attempts` — ไม่มี `lux`/`cct` เพื่อไม่ให้ค่าศูนย์ถูกตีความเป็นห้องมืด |
 | `@msg/sdl/gw/state` | เกตเวย์ → คลาวด์ ทุก 10 วินาที | snapshot ล่าสุดของทุกอย่าง: `n1_lux, n1_cct, n1_up_s, n1_heap, n1_temp_c, n1_sys_age_s, n1_rx, n1_seq, dist_mm, dist_ok, tof_ok, presence, presence_src, lamp_mW, bus_V, current_mA, ina_ok, energy_Wh, energy_<mode>_Wh, power_<mode>_mW, diffuser, nd, warm, pwm, safe, mode, target_lux, target_cct, ai, buffered, dropped, heap, uptime_s, device` |
-| `@msg/sdl/cmd` | แดชบอร์ด → เกตเวย์ | เลือกโหมด ส่ง feedback ทดสอบฟิลเตอร์ หรือ Resume Auto |
+| `@msg/sdl/cmd` | แดชบอร์ด → เกตเวย์ | เลือกโหมด ส่ง feedback (`too_bright`/`too_dim`/`reset`) ทดสอบฟิลเตอร์ (`filter`) หรือสั่ง AI (`refresh`/`auto`/`off`) |
 | `@msg/sdl/alert` | เกตเวย์ → คลาวด์ | ข้อความแจ้งเตือน (ส่งเข้า Discord ด้วย) |
 | `@msg/sdl/gw/status` | เกตเวย์ → คลาวด์ (retained) | `"online"` / `"offline"` — `online` ส่งตอนเชื่อมต่อสำเร็จ ส่วน `offline` เป็น MQTT Last Will ที่ broker ส่งแทนเมื่อเกตเวย์ขาดการเชื่อมต่อเกิน keepalive 30 วินาที แดชบอร์ดจึงรู้สถานะลิงก์ทันทีที่ subscribe |
 | `@msg/sdl/sensor/status` | เกตเวย์ → คลาวด์ (retained) | presence ของโหนด: `{"ts":…,"N1":"online"}` — เขียนแทนโหนดที่ไม่มี MQTT session; `online` เมื่อมี heartbeat/ค่าที่วัดได้ภายใน 10 วินาที, `offline` เมื่อเงียบกว่านั้น; เขียนซ้ำเมื่อเปลี่ยน, ตอนเชื่อมต่อใหม่ และทุก 30 วินาที |

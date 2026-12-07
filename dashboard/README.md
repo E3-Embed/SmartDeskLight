@@ -38,7 +38,8 @@ pnpm dev          # http://localhost:3000
 | **การ์ดความสว่าง** | ตัวเลข lux ใหญ่, เป้า ±7%, แถบ error, PWM, กำลังไฟ/แรงดัน/กระแส, ฟิลเตอร์ 3 ตัว, presence + ระยะ, แนวโน้ม 90 วินาที |
 | **กราฟ** | lux vs target และ CCT vs target_cct — ช่วง 5 นาที (ข้อมูลสด) / 30 นาที / 2 ชั่วโมง (อ่านจาก Postgres) |
 | **โหมด** | reading / coding / drawing → publish `{"mode":"..."}` พร้อม optimistic UI และยืนยันผลจาก `gw/state.mode` |
-| **Feedback** | สว่างเกินไป / มืดเกินไป → `{"feedback":"..."}` (จำกัด 1 ครั้ง/5 วิ) |
+| **Adaptive AI** | แสดงสถานะ AI (`active/thinking/paused/error/disabled`), เหตุผลล่าสุด (`ai_reason`), latency, อัตราการยอมรับ พร้อมปุ่มสลับเปิด/พัก (`{"ai":"auto"|"off"}`) และขอปรับทันที (`{"ai":"refresh"}`) ทั้งในหน้า Studio และ Console |
+| **Feedback** | สว่างเกินไป / มืดเกินไป → `{"feedback":"..."}` ปรับเป้า ±15% และบันทึกความชอบแยกตามโหมด พร้อมปุ่มรีเซ็ต (`{"feedback":"reset"}`) |
 | **System** | uptime, heap, RSSI จาก `gw/telemetry`; packet success (`tx_acked/tx_attempts`) จาก `sensor/health`; buffered, dropped, อายุแพ็กเก็ตโหนดจาก `gw/state` |
 | **แจ้งเตือน + raw** | log จาก `@msg/sdl/alert` และ drawer ดู payload จริงของ state / gateway / telemetry (พร้อมค่า RGB ดิบ) / health / presence |
 | **safe/off** | ปุ่มถูก disable ไว้ — เฟิร์มแวร์ยังไม่รับคำสั่งนี้ (ต้องกดที่ตัวโคม) |
