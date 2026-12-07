@@ -106,13 +106,30 @@ Readings snapshot() {
   return r;
 }
 
+void resumeFilterControl() {
+  const Readings r = snapshot();
+  if (!r.nodeFresh || r.someoneThere) {
+    lamp::resumeAutomatic();
+    return;
+  }
+
+  app::Profile profile;
+  {
+    app::StateLock lock;
+    if (app::state.lamp.safe) return;
+    profile = activeProfile(app::state.mode);
+  }
+  // Away skips automatic filter updates, so restore the manual axes here.
+  lamp::resumeAutomatic(profile.filters);
+}
+
 void handleSerialCommand(const char *command, unsigned length) {
   if (length == 1 && command[0] == 'm') {
     lamp::printServoStatus();
     return;
   }
   if (length == 1 && command[0] == 'a') {
-    lamp::resumeAutomatic();
+    resumeFilterControl();
     Serial.println("[lamp] Motor control returned to automatic");
     return;
   }
@@ -228,7 +245,7 @@ void handleEvent(const app::ControlEvent &ev) {
       break;
     }
     case app::EventType::AutoFilters:
-      lamp::resumeAutomatic();
+      resumeFilterControl();
       break;
   }
 }

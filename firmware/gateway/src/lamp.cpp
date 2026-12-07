@@ -233,8 +233,18 @@ void moveServoManually(uint8_t motor, bool center) {
                 cfg::kPinServo[i], center ? cfg::kServoCenterUs : axis.targetUs);
 }
 
-void resumeAutomatic() {
-  for (auto &axis : axes) axis.manual = false;
+void resumeAutomatic(const bool targets[3]) {
+  const uint32_t now = millis();
+  for (int i = 0; i < 3; i++) {
+    auto &axis = axes[i];
+    if (!axis.manual) continue;
+    axis.manual = false;
+    if (targets) {
+      axis.returnToCenter = false;
+      const bool in = targets[i];
+      setTarget(i, in ? cfg::kServoInUs : cfg::kServoOutUs, in, now);
+    }
+  }
 }
 
 uint8_t readyFilterMask() {
