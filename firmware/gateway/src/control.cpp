@@ -15,7 +15,25 @@ float brightnessScale[3] = {1.0f, 1.0f, 1.0f};
 Preferences brightnessPreferences;
 bool preferencesReady = false;
 
-float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+// Allow any valid base profile to reach the full target range through feedback.
+constexpr float kMinBrightnessScale = cfg::kMinTargetLux / cfg::kMaxTargetLux;
+constexpr float kMaxBrightnessScale = cfg::kMaxTargetLux / cfg::kMinTargetLux;
+
+constexpr float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+constexpr float scaledTargetLux(float baseLux, float scale) {
+  return clampf(baseLux * scale, cfg::kMinTargetLux, cfg::kMaxTargetLux);
+}
+
+constexpr float adjustedBrightnessScale(float scale, int8_t feedback) {
+  return clampf(scale * (1.0f - feedback * cfg::kFeedbackStep), kMinBrightnessScale,
+                kMaxBrightnessScale);
+}
+
+// A dimmer press below the lux floor still reduces the saved preference by 15%.
+static_assert(scaledTargetLux(220.0f, adjustedBrightnessScale(1.0f, 1)) == 200.0f &&
+                  scaledTargetLux(500.0f, adjustedBrightnessScale(1.0f, 1)) == 425.0f,
+              "Clamping the target must not change the saved brightness preference");
 
 int currentHour() {
   if (!app::nowEpoch()) return 12;  // unknown time -> assume daytime
@@ -46,8 +64,7 @@ void selectProfile(const app::Profile &profile) {
 }
 
 float preferredLux(app::Mode mode) {
-  return clampf(baseProfile.targetLux * brightnessScale[static_cast<unsigned>(mode)],
-                cfg::kMinTargetLux, cfg::kMaxTargetLux);
+  return scaledTargetLux(baseProfile.targetLux, brightnessScale[static_cast<unsigned>(mode)]);
 }
 
 app::Profile activeProfile(app::Mode mode) {
@@ -69,7 +86,9 @@ void loadBrightnessPreferences() {
   for (unsigned i = 0; i < 3; i++) {
     const float scale = brightnessPreferences.getFloat(app::modeName(static_cast<app::Mode>(i)),
                                                       1.0f);
-    if (isfinite(scale) && scale > 0.0f) brightnessScale[i] = scale;
+    if (isfinite(scale) && scale > 0.0f) {
+      brightnessScale[i] = clampf(scale, kMinBrightnessScale, kMaxBrightnessScale);
+    }
   }
 }
 
@@ -205,18 +224,18 @@ void handleEvent(const app::ControlEvent &ev) {
         mode = app::state.mode;
         pushFeedback(ev.feedback);
       }
-      const float before = preferredLux(mode);
-      const float after = clampf(before * (1.0f - ev.feedback * cfg::kFeedbackStep),
-                                cfg::kMinTargetLux, cfg::kMaxTargetLux);
-      if (after != before) {
-        const float scale = after / baseProfile.targetLux;
-        brightnessScale[static_cast<unsigned>(mode)] = scale;
+      float &savedScale = brightnessScale[static_cast<unsigned>(mode)];
+      const float scale = adjustedBrightnessScale(savedScale, ev.feedback);
+      if (scale != savedScale) {
+        savedScale = scale;
         if (preferencesReady && !brightnessPreferences.putFloat(app::modeName(mode), scale)) {
           Serial.println("[control] Could not save brightness preference");
         }
       }
       app::requestAiProfile();
-      Serial.printf("[control] feedback %+d -> target %.0f lux\n", ev.feedback, after);
+      Serial.printf("[control] %s feedback %+d -> preference %+.0f%%, target %.0f lux\n",
+                    app::modeName(mode), ev.feedback, (savedScale - 1.0f) * 100.0f,
+                    preferredLux(mode));
       break;
     }
     case app::EventType::NewProfile: {
