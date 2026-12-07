@@ -1,138 +1,255 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920" font-family='Inter, -apple-system, "Segoe UI", "Noto Sans Thai", "Leelawadee UI", Thonburi, Sarabun, Helvetica, Arial, sans-serif'>
-<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#DC2626"/></marker><filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.10"/></filter></defs><rect width="1600" height="920" fill="#F8FAFC"/>
-<text x="48" y="60" font-size="30" font-weight="700" fill="#0F172A">SmartDeskLight — สถาปัตยกรรมระบบ</text><text x="48" y="90" font-size="16" fill="#64748B">โคมไฟโต๊ะปรับแสงอัตโนมัติด้วย AI · โครงงานรายวิชา Embedded System (CEDT) ปี 2026</text>
-<rect x="40" y="115" width="400" height="580" rx="22" fill="#EEF4FF" stroke="#D6E4FF" stroke-width="1.5"/>
-<text x="64" y="147" font-size="13" font-weight="700" fill="#2F5BBF">โหนดเซนเซอร์</text>
-<rect x="480" y="115" width="560" height="730" rx="22" fill="#FFF7EB" stroke="#FBE3BF" stroke-width="1.5"/>
-<text x="504" y="147" font-size="13" font-weight="700" fill="#B45309">EDGE — เกตเวย์และโคมไฟ</text>
-<rect x="1080" y="115" width="480" height="730" rx="22" fill="#EDF9F1" stroke="#C9EED6" stroke-width="1.5"/>
-<text x="1104" y="147" font-size="13" font-weight="700" fill="#15803D">คลาวด์และบริการ</text>
-<g filter="url(#sh)"><rect x="64" y="165" width="352" height="205" rx="14" fill="#FFFFFF" stroke="#2F6FEB" stroke-width="1.6"/></g>
-<path d="M64 179 a14 14 0 0 1 14 -14 h324 a14 14 0 0 1 14 14 v30 h-352 z" fill="#2F6FEB"/>
-<text x="82" y="194" font-size="16" font-weight="700" fill="#FFFFFF">โหนดเซนเซอร์ 1 · ESP32 A</text>
-<rect x="84" y="225" width="96" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
-<text x="132" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">BH1750</text>
-<text x="132" y="270" text-anchor="middle" font-size="12" fill="#475569">ความสว่าง (lux)</text>
-<rect x="192" y="225" width="96" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
-<text x="240" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">TCS34725</text>
-<text x="240" y="270" text-anchor="middle" font-size="12" fill="#475569">อุณหภูมิสี</text>
-<rect x="300" y="225" width="96" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
-<text x="348" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">PIR</text>
-<text x="348" y="270" text-anchor="middle" font-size="12" fill="#475569">การเคลื่อนไหว</text>
-<text x="84" y="312" font-size="13" fill="#334155" font-weight="600" text-anchor="start">ไดรเวอร์ I²C ระดับรีจิสเตอร์ที่เขียนเอง (E8)</text>
-<text x="84" y="334" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">ส่ง lux · RGBC · CCT และสถานะ PIR ใน heartbeat</text>
-<text x="84" y="354" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">ส่งซ้ำสูงสุด 3 ครั้ง หากไม่ได้ ACK ภายใน 100 ms</text>
-<g filter="url(#sh)"><rect x="64" y="395" width="352" height="120" rx="14" fill="#FFFFFF" stroke="#2F6FEB" stroke-width="1.6" stroke-dasharray="7 5"/></g>
-<path d="M64 409 a14 14 0 0 1 14 -14 h324 a14 14 0 0 1 14 14 v30 h-352 z" fill="#DCE7FD"/>
-<text x="82" y="424" font-size="16" font-weight="700" fill="#1E3A8A">โหนดเซนเซอร์ 2 · ตัวจริง</text>
-<text x="84" y="470" font-size="13" fill="#334155" font-weight="400" text-anchor="start">เซนเซอร์ชุดเดียวกันบนโต๊ะตัวที่สอง</text>
-<text x="84" y="492" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">เป้าหมาย: โหนดจริง 2 ตัวทำงานพร้อมกัน</text>
-<g filter="url(#sh)"><rect x="64" y="540" width="352" height="120" rx="14" fill="#FFFFFF" stroke="#2F6FEB" stroke-width="1.6" stroke-dasharray="7 5"/></g>
-<path d="M64 554 a14 14 0 0 1 14 -14 h324 a14 14 0 0 1 14 14 v30 h-352 z" fill="#DCE7FD"/>
-<text x="82" y="569" font-size="16" font-weight="700" fill="#1E3A8A">โหนดจำลอง · N101+</text>
-<text x="84" y="615" font-size="13" fill="#334155" font-weight="400" text-anchor="start">ทดสอบการขยายระบบบนเกตเวย์</text>
-<text x="84" y="637" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">แยกและแสดงผลตาม node_id บนแดชบอร์ด</text>
-<g filter="url(#sh)"><rect x="504" y="165" width="512" height="415" rx="14" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/></g>
-<path d="M504 179 a14 14 0 0 1 14 -14 h484 a14 14 0 0 1 14 14 v30 h-512 z" fill="#D97706"/>
-<text x="522" y="194" font-size="16" font-weight="700" fill="#FFFFFF">เกตเวย์ · ESP32 B · FreeRTOS</text>
-<text x="526" y="237" font-size="11.5" fill="#B45309" font-weight="700" text-anchor="start">เซนเซอร์บนเกตเวย์</text>
-<rect x="526" y="247" width="228" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
-<text x="640" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">VL53L0X</text>
-<text x="640" y="291" text-anchor="middle" font-size="12" fill="#475569">ระยะถึงผู้ใช้</text>
-<rect x="766" y="247" width="228" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
-<text x="880" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">INA219</text>
-<text x="880" y="291" text-anchor="middle" font-size="12" fill="#475569">V · I · P ของโคม</text>
-<text x="526" y="336" font-size="11.5" fill="#B45309" font-weight="700" text-anchor="start">งาน · PRIORITY (E1)</text>
-<rect x="526" y="346" width="228" height="40" rx="10" fill="#FDECD3" stroke="#F5C27A" stroke-width="1.2"/>
-<text x="640" y="371" text-anchor="middle" font-size="13.5" font-weight="600" fill="#7C2D12">ControlTask · P4</text>
-<rect x="766" y="346" width="228" height="40" rx="10" fill="#FDECD3" stroke="#F5C27A" stroke-width="1.2"/>
-<text x="880" y="371" text-anchor="middle" font-size="13.5" font-weight="600" fill="#7C2D12">EspNowRxTask · P3</text>
-<rect x="526" y="394" width="228" height="40" rx="10" fill="#FDECD3" stroke="#F5C27A" stroke-width="1.2"/>
-<text x="640" y="419" text-anchor="middle" font-size="13.5" font-weight="600" fill="#7C2D12">SensorTask · P2</text>
-<rect x="766" y="394" width="228" height="40" rx="10" fill="#FDECD3" stroke="#F5C27A" stroke-width="1.2"/>
-<text x="880" y="419" text-anchor="middle" font-size="13.5" font-weight="600" fill="#7C2D12">CloudTask · P1</text>
-<rect x="526" y="452" width="228" height="58" rx="10" fill="#FFFFFF" stroke="#F5C27A" stroke-width="1.2"/>
-<text x="640" y="478" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">ปุ่มหยุด</text>
-<text x="640" y="496" text-anchor="middle" font-size="12" fill="#475569">GPIO ISR → คิว (E2)</text>
-<rect x="766" y="452" width="228" height="58" rx="10" fill="#FFFFFF" stroke="#F5C27A" stroke-width="1.2"/>
-<text x="880" y="478" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Ring buffer</text>
-<text x="880" y="496" text-anchor="middle" font-size="12" fill="#475569">เก็บแล้วส่งต่อ (E4)</text>
-<text x="526" y="540" font-size="13" fill="#334155" font-weight="600" text-anchor="start">ลูปเวลาจริง: lux ที่วัดได้ เทียบกับเป้าหมาย → ฟิลเตอร์ + PWM</text>
-<text x="526" y="561" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">สถานะปลอดภัยเมื่อเซนเซอร์ / เครือข่ายขัดข้อง · timeout ทุกการขยับ</text>
-<g filter="url(#sh)"><rect x="504" y="640" width="512" height="180" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.6"/></g>
-<path d="M504 654 a14 14 0 0 1 14 -14 h484 a14 14 0 0 1 14 14 v30 h-512 z" fill="#DC2626"/>
-<text x="522" y="669" font-size="16" font-weight="700" fill="#FFFFFF">โมดูลโคมไฟ · ส่วนขับเคลื่อน</text>
-<rect x="526" y="700" width="150" height="60" rx="10" fill="#FEF2F2" stroke="#F8B4B4" stroke-width="1.2"/>
-<text x="601" y="727" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Diffuser</text>
-<text x="601" y="745" text-anchor="middle" font-size="12" fill="#475569">Motor 1 · GPIO16</text>
-<rect x="688" y="700" width="150" height="60" rx="10" fill="#FEF2F2" stroke="#F8B4B4" stroke-width="1.2"/>
-<text x="763" y="727" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">ฟิล์ม ND</text>
-<text x="763" y="745" text-anchor="middle" font-size="12" fill="#475569">Motor 3 · GPIO18</text>
-<rect x="850" y="700" width="144" height="60" rx="10" fill="#FEF2F2" stroke="#F8B4B4" stroke-width="1.2"/>
-<text x="922" y="727" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Warm / CTO</text>
-<text x="922" y="745" text-anchor="middle" font-size="12" fill="#475569">Motor 2 · GPIO17</text>
-<text x="526" y="790" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">LED 12 V · CM070 HIGH/PWM ที่ GPIO15 · ตัวหยุดเชิงกล</text>
-<g filter="url(#sh)"><rect x="1104" y="165" width="432" height="240" rx="14" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.6"/></g>
-<path d="M1104 179 a14 14 0 0 1 14 -14 h404 a14 14 0 0 1 14 14 v30 h-432 z" fill="#16A34A"/>
-<text x="1122" y="194" font-size="16" font-weight="700" fill="#FFFFFF">NETPIE2020 · แพลตฟอร์ม IoT</text>
-<rect x="1122" y="220" width="92" height="24" rx="12" fill="#DCFCE7"/>
-<text x="1168" y="237" font-size="12.5" fill="#166534" font-weight="700" text-anchor="middle">MQTTS</text>
-<text x="1226" y="237" font-size="13" fill="#334155" font-weight="400" text-anchor="start">mqtt.netpie.io:1884 · Client ID + Token</text>
-<rect x="1122" y="253" width="92" height="24" rx="12" fill="#DCFCE7"/>
-<text x="1168" y="270" font-size="12.5" fill="#166534" font-weight="700" text-anchor="middle">Shadow</text>
-<text x="1226" y="270" font-size="13" fill="#334155" font-weight="400" text-anchor="start">สถานะของแต่ละโหนด (n1_lux, n2_lux …)</text>
-<rect x="1122" y="286" width="92" height="24" rx="12" fill="#DCFCE7"/>
-<text x="1168" y="303" font-size="12.5" fill="#166534" font-weight="700" text-anchor="middle">Feed</text>
-<text x="1226" y="303" font-size="13" fill="#334155" font-weight="400" text-anchor="start">ข้อมูลอนุกรมเวลา · ส่งออก CSV</text>
-<rect x="1122" y="319" width="92" height="24" rx="12" fill="#DCFCE7"/>
-<text x="1168" y="336" font-size="12.5" fill="#166534" font-weight="700" text-anchor="middle">Dashboard</text>
-<text x="1226" y="336" font-size="13" fill="#334155" font-weight="400" text-anchor="start">กราฟ · สถานะฟิลเตอร์ · ปุ่ม feedback</text>
-<rect x="1122" y="352" width="92" height="24" rx="12" fill="#DCFCE7"/>
-<text x="1168" y="369" font-size="12.5" fill="#166534" font-weight="700" text-anchor="middle">Trigger</text>
-<text x="1226" y="369" font-size="13" fill="#334155" font-weight="400" text-anchor="start">device ออฟไลน์ → แจ้งเตือน</text>
-<g filter="url(#sh)"><rect x="1104" y="440" width="432" height="165" rx="14" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.6"/></g>
-<path d="M1104 454 a14 14 0 0 1 14 -14 h404 a14 14 0 0 1 14 14 v30 h-432 z" fill="#7C3AED"/>
-<text x="1122" y="469" font-size="16" font-weight="700" fill="#FFFFFF">บริการ AI · LLM API</text>
-<text x="1124" y="507" font-size="13" fill="#334155" font-weight="400" text-anchor="start">เข้า: lux · CCT · ระยะ · การมีคนอยู่ · กิจกรรม</text>
-<text x="1124" y="529" font-size="13" fill="#334155" font-weight="400" text-anchor="start">      + ประวัติ feedback ของผู้ใช้</text>
-<text x="1124" y="556" font-size="13" fill="#334155" font-weight="600" text-anchor="start">ออก: JSON { target_lux, target_cct, filters[3] }</text>
-<text x="1124" y="583" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">เกตเวย์จำกัดช่วงค่าและความถี่การขยับเซอร์โว</text>
-<g filter="url(#sh)"><rect x="1104" y="640" width="432" height="120" rx="14" fill="#FFFFFF" stroke="#5865F2" stroke-width="1.6"/></g>
-<path d="M1104 654 a14 14 0 0 1 14 -14 h404 a14 14 0 0 1 14 14 v30 h-432 z" fill="#5865F2"/>
-<text x="1122" y="669" font-size="16" font-weight="700" fill="#FFFFFF">Discord · การแจ้งเตือน</text>
-<text x="1124" y="707" font-size="13" fill="#334155" font-weight="400" text-anchor="start">โหนดหาย · เซนเซอร์ขัดข้อง · กดปุ่มหยุด</text>
-<text x="1124" y="729" font-size="13" fill="#334155" font-weight="400" text-anchor="start">เกตเวย์ออฟไลน์ (ผ่าน trigger ของ NETPIE)</text>
-<rect x="1104" y="780" width="432" height="46" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-dasharray="4 4"/>
-<text x="1320" y="808" font-size="13" fill="#475569" font-weight="500" text-anchor="middle">ผู้ใช้ · แดชบอร์ด: โหมดกิจกรรม + "สว่างเกินไป / มืดเกินไป"</text>
-<path d="M416 262 H502" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="460" y="240" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">ESP-NOW</text>
-<text x="460" y="255" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">seq + ACK</text>
-<path d="M416 455 C460 455 460 430 502 430" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ar)"/>
-<path d="M416 600 C470 600 470 450 502 450" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ar)"/>
-<path d="M1016 245 H1102" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1060" y="232" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">MQTTS · JSON</text>
-<path d="M1104 285 H1018" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1060" y="302" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">คำสั่ง</text>
-<path d="M1016 495 H1102" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1060" y="486" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">HTTPS</text>
-<path d="M1104 535 H1018" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1060" y="552" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">โปรไฟล์</text>
-<path d="M1016 565 C1060 565 1060 690 1102 690" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1062" y="640" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">webhook</text>
-<path d="M1536 395 C1556 395 1556 395 1556 430 V690 C1556 700 1546 700 1538 700" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ar)"/>
-<text x="1550" y="560" font-size="11.5" font-weight="600" fill="#334155" transform="rotate(90 1550 560)" text-anchor="middle" paint-order="stroke" stroke="#EDF9F1" stroke-width="4">trigger ออฟไลน์</text>
-<path d="M760 580 V638" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="772" y="615" font-size="12" font-weight="600" fill="#334155" text-anchor="start" paint-order="stroke" stroke="#F8FAFC" stroke-width="4">มุมเซอร์โว + PWM</text>
-<path d="M504 770 H462 V320 H418" fill="none" stroke="#DC2626" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arr)"/>
-<text x="64" y="735" font-size="14" fill="#DC2626" font-weight="700" text-anchor="start">วงปิด</text>
-<text x="64" y="756" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">แสงที่ตกถึงโต๊ะจะถูกวัดซ้ำ</text>
-<text x="64" y="774" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">ด้วย BH1750 / TCS34725 แล้วส่งกลับ</text>
-<text x="64" y="792" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">ไปยังงานควบคุมของเกตเวย์</text>
-<line x1="48" y1="880" x2="92" y2="880" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
-<text x="102" y="884" font-size="13" fill="#475569" font-weight="400" text-anchor="start">ข้อมูล / การควบคุม</text>
-<line x1="232" y1="880" x2="276" y2="880" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ar)"/>
-<text x="286" y="884" font-size="13" fill="#475569" font-weight="400" text-anchor="start">ทางเลือก / ทดสอบการขยายระบบ</text>
-<line x1="480" y1="880" x2="524" y2="880" stroke="#DC2626" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arr)"/>
-<text x="534" y="884" font-size="13" fill="#475569" font-weight="400" text-anchor="start">feedback แบบวงปิด</text>
-<text x="1552" y="884" font-size="13" fill="#64748B" font-weight="600" text-anchor="end">E1 FreeRTOS · E2 ISR · E4 ACK + เก็บแล้วส่งต่อ · E5 MQTTS · E8 ไดรเวอร์ I²C ที่เขียนเอง</text>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+ "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Generated by graphviz version 14.1.1 (20251213.1925)
+ -->
+<!-- Title: SmartDeskLight Pages: 1 -->
+<svg width="1606pt" height="332pt"
+ viewBox="0.00 0.00 1606.00 332.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(21.6 309.97)">
+<title>SmartDeskLight</title>
+<polygon fill="white" stroke="none" points="-21.6,21.6 -21.6,-309.97 1584.2,-309.97 1584.2,21.6 -21.6,21.6"/>
+<text xml:space="preserve" text-anchor="start" x="8" y="-270.17" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="16.00">SmartDeskLight &#45; System Architecture</text>
+<g id="clust1" class="cluster">
+<title>cluster_node</title>
+<polygon fill="#f2f2f2" stroke="black" stroke-dasharray="5,2" points="8,-32.87 8,-227.87 329.45,-227.87 329.45,-32.87 8,-32.87"/>
+<text xml:space="preserve" text-anchor="start" x="16" y="-213.47" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">Sensor Node</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_gateway</title>
+<polygon fill="#f2f2f2" stroke="black" stroke-dasharray="5,2" points="459.7,-93.87 459.7,-227.87 1015.4,-227.87 1015.4,-93.87 459.7,-93.87"/>
+<text xml:space="preserve" text-anchor="start" x="467.7" y="-213.47" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">Gateway</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_cloud</title>
+<polygon fill="#f2f2f2" stroke="black" stroke-dasharray="5,2" points="1128.15,-60.87 1128.15,-255.87 1554.6,-255.87 1554.6,-60.87 1128.15,-60.87"/>
+<text xml:space="preserve" text-anchor="start" x="1136.15" y="-241.47" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="12.00">Cloud</text>
+</g>
+<!-- bh1750 -->
+<g id="node1" class="node">
+<title>bh1750</title>
+<polygon fill="white" stroke="black" points="122.72,-76.87 16.37,-76.87 16.37,-40.87 122.72,-40.87 122.72,-76.87"/>
+<text xml:space="preserve" text-anchor="start" x="49.3" y="-60.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">BH1750</text>
+<text xml:space="preserve" text-anchor="start" x="27.17" y="-49.42" font-family="Helvetica,sans-Serif" font-size="11.00">ambient light (lux)</text>
+</g>
+<!-- node_mcu -->
+<g id="node4" class="node">
+<title>node_mcu</title>
+<polygon fill="white" stroke="black" points="321.45,-142.13 197.1,-142.13 197.1,-97.61 321.45,-97.61 321.45,-142.13"/>
+<text xml:space="preserve" text-anchor="start" x="207.9" y="-126.92" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">ESP32 sensor node</text>
+<text xml:space="preserve" text-anchor="start" x="225.15" y="-115.92" font-family="Helvetica,sans-Serif" font-size="11.00">telemetry ~1 s</text>
+<text xml:space="preserve" text-anchor="start" x="227.77" y="-104.92" font-family="Helvetica,sans-Serif" font-size="11.00">heartbeat 2 s</text>
+</g>
+<!-- bh1750&#45;&gt;node_mcu -->
+<g id="edge1" class="edge">
+<title>bh1750&#45;&gt;node_mcu</title>
+<path fill="none" stroke="black" d="M122.84,-75.87C143.23,-82.49 166.9,-90.18 188.69,-97.26"/>
+<polygon fill="black" stroke="black" points="187.77,-99.54 195.18,-99.37 189.28,-94.88 187.77,-99.54"/>
+<text xml:space="preserve" text-anchor="middle" x="160.1" y="-91.93" font-family="Helvetica,sans-Serif" font-size="9.50">I2C</text>
+</g>
+<!-- tcs34725 -->
+<g id="node2" class="node">
+<title>tcs34725</title>
+<polygon fill="white" stroke="black" points="112.6,-137.87 26.5,-137.87 26.5,-101.87 112.6,-101.87 112.6,-137.87"/>
+<text xml:space="preserve" text-anchor="start" x="43.3" y="-121.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">TCS34725</text>
+<text xml:space="preserve" text-anchor="start" x="37.3" y="-110.42" font-family="Helvetica,sans-Serif" font-size="11.00">RGBC / CCT</text>
+</g>
+<!-- tcs34725&#45;&gt;node_mcu -->
+<g id="edge2" class="edge">
+<title>tcs34725&#45;&gt;node_mcu</title>
+<path fill="none" stroke="black" d="M112.68,-119.87C134.92,-119.87 162.8,-119.87 188.19,-119.87"/>
+<polygon fill="black" stroke="black" points="188.18,-122.32 195.18,-119.87 188.18,-117.42 188.18,-122.32"/>
+<text xml:space="preserve" text-anchor="middle" x="160.1" y="-120.6" font-family="Helvetica,sans-Serif" font-size="9.50">I2C</text>
+</g>
+<!-- pir -->
+<g id="node3" class="node">
+<title>pir</title>
+<polygon fill="white" stroke="black" points="123.1,-198.87 16,-198.87 16,-162.87 123.1,-162.87 123.1,-198.87"/>
+<text xml:space="preserve" text-anchor="start" x="60.17" y="-182.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PIR</text>
+<text xml:space="preserve" text-anchor="start" x="26.8" y="-171.42" font-family="Helvetica,sans-Serif" font-size="11.00">motion / presence</text>
+</g>
+<!-- pir&#45;&gt;node_mcu -->
+<g id="edge3" class="edge">
+<title>pir&#45;&gt;node_mcu</title>
+<path fill="none" stroke="black" d="M123.34,-163.72C143.72,-157.1 167.32,-149.43 189.03,-142.38"/>
+<polygon fill="black" stroke="black" points="189.59,-144.77 195.49,-140.28 188.07,-140.11 189.59,-144.77"/>
+<text xml:space="preserve" text-anchor="middle" x="160.1" y="-154.75" font-family="Helvetica,sans-Serif" font-size="9.50">GPIO</text>
+</g>
+<!-- vl53l0x -->
+<g id="node5" class="node">
+<title>vl53l0x</title>
+<polygon fill="white" stroke="black" points="550.8,-137.87 468.45,-137.87 468.45,-101.87 550.8,-101.87 550.8,-137.87"/>
+<text xml:space="preserve" text-anchor="start" x="486.37" y="-121.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">VL53L0X</text>
+<text xml:space="preserve" text-anchor="start" x="479.25" y="-110.42" font-family="Helvetica,sans-Serif" font-size="11.00">ToF distance</text>
+</g>
+<!-- node_mcu&#45;&gt;vl53l0x -->
+<!-- ina219 -->
+<g id="node6" class="node">
+<title>ina219</title>
+<polygon fill="white" stroke="black" points="551.55,-198.87 467.7,-198.87 467.7,-162.87 551.55,-162.87 551.55,-198.87"/>
+<text xml:space="preserve" text-anchor="start" x="490.87" y="-182.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">INA219</text>
+<text xml:space="preserve" text-anchor="start" x="478.5" y="-171.42" font-family="Helvetica,sans-Serif" font-size="11.00">lamp V / I / P</text>
+</g>
+<!-- node_mcu&#45;&gt;ina219 -->
+<!-- gw_mcu -->
+<g id="node7" class="node">
+<title>gw_mcu</title>
+<polygon fill="white" stroke="none" points="792.55,-175.87 616.55,-175.87 616.55,-101.87 792.55,-101.87 792.55,-175.87"/>
+<polygon fill="white" stroke="none" points="616.55,-101.87 616.55,-175.87 792.55,-175.87 792.55,-101.87 616.55,-101.87"/>
+<polygon fill="none" stroke="black" points="617.55,-150.87 617.55,-174.87 791.55,-174.87 791.55,-150.87 617.55,-150.87"/>
+<text xml:space="preserve" text-anchor="start" x="623.55" y="-159.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">ESP32&#45;S3 gateway (FreeRTOS)</text>
+<polygon fill="none" stroke="black" points="617.55,-126.87 617.55,-150.87 694.8,-150.87 694.8,-126.87 617.55,-126.87"/>
+<text xml:space="preserve" text-anchor="start" x="627.67" y="-134.42" font-family="Helvetica,sans-Serif" font-size="11.00">ControlTask</text>
+<polygon fill="none" stroke="black" points="694.8,-126.87 694.8,-150.87 791.55,-150.87 791.55,-126.87 694.8,-126.87"/>
+<text xml:space="preserve" text-anchor="start" x="704.92" y="-134.42" font-family="Helvetica,sans-Serif" font-size="11.00">EspNowRxTask</text>
+<polygon fill="none" stroke="black" points="617.55,-102.87 617.55,-126.87 694.8,-126.87 694.8,-102.87 617.55,-102.87"/>
+<text xml:space="preserve" text-anchor="start" x="628.05" y="-110.42" font-family="Helvetica,sans-Serif" font-size="11.00">SensorTask</text>
+<polygon fill="none" stroke="black" points="694.8,-102.87 694.8,-126.87 791.55,-126.87 791.55,-102.87 694.8,-102.87"/>
+<text xml:space="preserve" text-anchor="start" x="718.05" y="-110.42" font-family="Helvetica,sans-Serif" font-size="11.00">CloudTask</text>
+<polygon fill="none" stroke="black" points="616.55,-101.87 616.55,-175.87 792.55,-175.87 792.55,-101.87 616.55,-101.87"/>
+</g>
+<!-- node_mcu&#45;&gt;gw_mcu -->
+<g id="edge15" class="edge">
+<title>node_mcu&#45;&gt;gw_mcu</title>
+<path fill="none" stroke="black" d="M321.89,-104.32C381.02,-91.57 472.71,-77.48 551.55,-89.87 570.36,-92.83 590.02,-97.73 608.72,-103.31"/>
+<polygon fill="black" stroke="black" points="607.81,-105.6 615.22,-105.3 609.25,-100.91 607.81,-105.6"/>
+<text xml:space="preserve" text-anchor="middle" x="420.57" y="-101.51" font-family="Helvetica,sans-Serif" font-size="9.50">ESP&#45;NOW</text>
+<text xml:space="preserve" text-anchor="middle" x="420.57" y="-91.76" font-family="Helvetica,sans-Serif" font-size="9.50">seq + ACK</text>
+</g>
+<!-- vl53l0x&#45;&gt;gw_mcu -->
+<g id="edge4" class="edge">
+<title>vl53l0x&#45;&gt;gw_mcu</title>
+<path fill="none" stroke="black" d="M551.07,-123.86C567.87,-125.51 588.14,-127.51 608.34,-129.5"/>
+<polygon fill="black" stroke="black" points="607.96,-131.92 615.16,-130.17 608.44,-127.05 607.96,-131.92"/>
+<text xml:space="preserve" text-anchor="middle" x="584.05" y="-128.4" font-family="Helvetica,sans-Serif" font-size="9.50">I2C</text>
+</g>
+<!-- ina219&#45;&gt;gw_mcu -->
+<g id="edge5" class="edge">
+<title>ina219&#45;&gt;gw_mcu</title>
+<path fill="none" stroke="black" d="M552.01,-171.86C568.65,-168.24 588.58,-163.9 608.43,-159.58"/>
+<polygon fill="black" stroke="black" points="608.83,-162 615.15,-158.12 607.79,-157.22 608.83,-162"/>
+<text xml:space="preserve" text-anchor="middle" x="584.05" y="-166.82" font-family="Helvetica,sans-Serif" font-size="9.50">I2C</text>
+</g>
+<!-- servos -->
+<g id="node8" class="node">
+<title>servos</title>
+<polygon fill="white" stroke="black" points="1007.4,-198.87 865.8,-198.87 865.8,-162.87 1007.4,-162.87 1007.4,-198.87"/>
+<text xml:space="preserve" text-anchor="start" x="913.72" y="-182.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">Servo x3</text>
+<text xml:space="preserve" text-anchor="start" x="876.6" y="-171.42" font-family="Helvetica,sans-Serif" font-size="11.00">diffuser / ND / warm filter</text>
+</g>
+<!-- gw_mcu&#45;&gt;servos -->
+<g id="edge6" class="edge">
+<title>gw_mcu&#45;&gt;servos</title>
+<path fill="none" stroke="black" d="M792.52,-154.75C813.75,-158.63 836.34,-162.75 857.15,-166.55"/>
+<polygon fill="black" stroke="black" points="856.51,-168.93 863.84,-167.77 857.39,-164.11 856.51,-168.93"/>
+<text xml:space="preserve" text-anchor="middle" x="829.17" y="-163.11" font-family="Helvetica,sans-Serif" font-size="9.50">PWM</text>
+</g>
+<!-- led -->
+<g id="node9" class="node">
+<title>led</title>
+<polygon fill="white" stroke="black" points="991.27,-137.87 881.92,-137.87 881.92,-101.87 991.27,-101.87 991.27,-137.87"/>
+<text xml:space="preserve" text-anchor="start" x="911.1" y="-121.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">LED lamp</text>
+<text xml:space="preserve" text-anchor="start" x="892.72" y="-110.42" font-family="Helvetica,sans-Serif" font-size="11.00">12 V via MOSFET</text>
+</g>
+<!-- gw_mcu&#45;&gt;led -->
+<g id="edge7" class="edge">
+<title>gw_mcu&#45;&gt;led</title>
+<path fill="none" stroke="black" d="M792.52,-131.69C819.39,-129.47 848.42,-127.07 873.28,-125.02"/>
+<polygon fill="black" stroke="black" points="873.25,-127.48 880.03,-124.46 872.85,-122.6 873.25,-127.48"/>
+<text xml:space="preserve" text-anchor="middle" x="829.17" y="-130.1" font-family="Helvetica,sans-Serif" font-size="9.50">PWM</text>
+</g>
+<!-- emqx -->
+<g id="node10" class="node">
+<title>emqx</title>
+<polygon fill="white" stroke="black" points="1285.25,-165.87 1136.15,-165.87 1136.15,-129.87 1285.25,-129.87 1285.25,-165.87"/>
+<text xml:space="preserve" text-anchor="start" x="1194.57" y="-149.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">EMQX</text>
+<text xml:space="preserve" text-anchor="start" x="1146.95" y="-138.42" font-family="Helvetica,sans-Serif" font-size="11.00">MQTT broker (self&#45;hosted)</text>
+</g>
+<!-- gw_mcu&#45;&gt;emqx -->
+<g id="edge16" class="edge">
+<title>gw_mcu&#45;&gt;emqx</title>
+<path fill="none" stroke="black" d="M774.95,-101.96C802.44,-89.3 834.82,-76.72 865.8,-70.37 930.94,-57.04 950.23,-57.21 1015.4,-70.37 1068.7,-81.14 1077.56,-97.93 1128.15,-117.87 1135.52,-120.78 1143.29,-123.76 1151,-126.65"/>
+<polygon fill="black" stroke="black" points="1149.83,-128.83 1157.25,-128.98 1151.55,-124.24 1149.83,-128.83"/>
+<text xml:space="preserve" text-anchor="middle" x="936.6" y="-80.85" font-family="Helvetica,sans-Serif" font-size="9.50">MQTTS 8883</text>
+<text xml:space="preserve" text-anchor="middle" x="936.6" y="-71.1" font-family="Helvetica,sans-Serif" font-size="9.50">@msg/sdl/gw/*, sensor/*</text>
+</g>
+<!-- dashboard -->
+<g id="node12" class="node">
+<title>dashboard</title>
+<polygon fill="white" stroke="black" points="1546.6,-104.87 1409.5,-104.87 1409.5,-68.87 1546.6,-68.87 1546.6,-104.87"/>
+<text xml:space="preserve" text-anchor="start" x="1436.8" y="-88.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">Web dashboard</text>
+<text xml:space="preserve" text-anchor="start" x="1420.3" y="-77.42" font-family="Helvetica,sans-Serif" font-size="11.00">Next.js, SSE to browser</text>
+</g>
+<!-- gw_mcu&#45;&gt;dashboard -->
+<g id="edge19" class="edge">
+<title>gw_mcu&#45;&gt;dashboard</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M743.08,-96.15C772.78,-66.3 817.23,-29.75 865.8,-17.87 1067.83,31.5 1316.22,-34.18 1423.52,-68.44"/>
+<polygon fill="black" stroke="black" points="741.54,-94.22 738.4,-100.94 745.04,-97.65 741.54,-94.22"/>
+<text xml:space="preserve" text-anchor="middle" x="1071.77" y="-14.08" font-family="Helvetica,sans-Serif" font-size="9.50">@msg/sdl/cmd</text>
+<text xml:space="preserve" text-anchor="middle" x="1071.77" y="-4.33" font-family="Helvetica,sans-Serif" font-size="9.50">(MQTT via EMQX)</text>
+</g>
+<!-- llm -->
+<g id="node13" class="node">
+<title>llm</title>
+<polygon fill="white" stroke="black" points="1273.62,-104.87 1147.77,-104.87 1147.77,-68.87 1273.62,-68.87 1273.62,-104.87"/>
+<text xml:space="preserve" text-anchor="start" x="1178.82" y="-88.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">OpenRouter</text>
+<text xml:space="preserve" text-anchor="start" x="1158.57" y="-77.42" font-family="Helvetica,sans-Serif" font-size="11.00">LLM chat completions</text>
+</g>
+<!-- gw_mcu&#45;&gt;llm -->
+<g id="edge17" class="edge">
+<title>gw_mcu&#45;&gt;llm</title>
+<path fill="none" stroke="black" d="M747.7,-101.94C778.19,-77.79 821.64,-48.39 865.8,-35.37 967,-5.54 1090.3,-40.44 1158.36,-65.59"/>
+<polygon fill="black" stroke="black" points="1157.15,-67.76 1164.56,-67.92 1158.87,-63.17 1157.15,-67.76"/>
+<text xml:space="preserve" text-anchor="middle" x="936.6" y="-45.85" font-family="Helvetica,sans-Serif" font-size="9.50">HTTPS</text>
+<text xml:space="preserve" text-anchor="middle" x="936.6" y="-36.1" font-family="Helvetica,sans-Serif" font-size="9.50">/chat/completions</text>
+</g>
+<!-- discord -->
+<g id="node14" class="node">
+<title>discord</title>
+<polygon fill="white" stroke="black" points="1252.25,-226.87 1169.15,-226.87 1169.15,-190.87 1252.25,-190.87 1252.25,-226.87"/>
+<text xml:space="preserve" text-anchor="start" x="1190.07" y="-210.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">Discord</text>
+<text xml:space="preserve" text-anchor="start" x="1179.95" y="-199.42" font-family="Helvetica,sans-Serif" font-size="11.00">alert channel</text>
+</g>
+<!-- gw_mcu&#45;&gt;discord -->
+<g id="edge18" class="edge">
+<title>gw_mcu&#45;&gt;discord</title>
+<path fill="none" stroke="black" d="M770.01,-175.87C798.42,-190.13 832.79,-204.71 865.8,-211.87 968.76,-234.22 1093.17,-224.34 1160.54,-216.04"/>
+<polygon fill="black" stroke="black" points="1160.73,-218.48 1167.37,-215.17 1160.12,-213.62 1160.73,-218.48"/>
+<text xml:space="preserve" text-anchor="middle" x="1094.96" y="-202.96" font-family="Helvetica,sans-Serif" font-size="9.50">HTTPS</text>
+<text xml:space="preserve" text-anchor="middle" x="1094.96" y="-193.21" font-family="Helvetica,sans-Serif" font-size="9.50">webhook</text>
+</g>
+<!-- servos&#45;&gt;emqx -->
+<!-- led&#45;&gt;llm -->
+<!-- postgres -->
+<g id="node11" class="node">
+<title>postgres</title>
+<polygon fill="white" stroke="black" points="1533.85,-190.87 1422.25,-190.87 1422.25,-154.87 1533.85,-154.87 1533.85,-190.87"/>
+<text xml:space="preserve" text-anchor="start" x="1446.17" y="-174.42" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="11.00">PostgreSQL</text>
+<text xml:space="preserve" text-anchor="start" x="1433.05" y="-163.42" font-family="Helvetica,sans-Serif" font-size="11.00">sdl_* history tables</text>
+</g>
+<!-- emqx&#45;&gt;postgres -->
+<g id="edge8" class="edge">
+<title>emqx&#45;&gt;postgres</title>
+<path fill="none" stroke="black" d="M1285.61,-154.84C1325.99,-158.64 1375.46,-163.3 1413.99,-166.93"/>
+<polygon fill="black" stroke="black" points="1413.34,-169.33 1420.54,-167.55 1413.8,-164.45 1413.34,-169.33"/>
+<text xml:space="preserve" text-anchor="middle" x="1347.37" y="-174.55" font-family="Helvetica,sans-Serif" font-size="9.50">rule engine</text>
+<text xml:space="preserve" text-anchor="middle" x="1347.37" y="-164.8" font-family="Helvetica,sans-Serif" font-size="9.50">INSERT</text>
+</g>
+<!-- emqx&#45;&gt;dashboard -->
+<g id="edge10" class="edge">
+<title>emqx&#45;&gt;dashboard</title>
+<path fill="none" stroke="black" d="M1285.61,-130.88C1321.68,-122.59 1365.01,-112.63 1401.32,-104.28"/>
+<polygon fill="black" stroke="black" points="1401.69,-106.71 1407.96,-102.76 1400.59,-101.94 1401.69,-106.71"/>
+<text xml:space="preserve" text-anchor="middle" x="1347.37" y="-135.11" font-family="Helvetica,sans-Serif" font-size="9.50">MQTT subscribe</text>
+<text xml:space="preserve" text-anchor="middle" x="1347.37" y="-125.36" font-family="Helvetica,sans-Serif" font-size="9.50">@msg/sdl/# (live)</text>
+</g>
+<!-- postgres&#45;&gt;dashboard -->
+<g id="edge9" class="edge">
+<title>postgres&#45;&gt;dashboard</title>
+<path fill="none" stroke="black" d="M1478.05,-154.66C1478.05,-142.7 1478.05,-126.84 1478.05,-113.47"/>
+<polygon fill="black" stroke="black" points="1480.5,-113.63 1478.05,-106.63 1475.6,-113.63 1480.5,-113.63"/>
+<text xml:space="preserve" text-anchor="middle" x="1465.3" y="-130.6" font-family="Helvetica,sans-Serif" font-size="9.50">SQL SELECT</text>
+<text xml:space="preserve" text-anchor="middle" x="1465.3" y="-120.85" font-family="Helvetica,sans-Serif" font-size="9.50">(history)</text>
+</g>
+</g>
 </svg>

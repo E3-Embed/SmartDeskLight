@@ -1,0 +1,134 @@
+// SmartDeskLight system architecture.
+// Render (from the repo root):
+//   dot -Tsvg docs/architecture.dot -o docs/architecture.svg
+//   dot -Tpng -Gdpi=192 docs/architecture.dot -o docs/architecture.png   # 2x
+//
+// Report style: white boxes with black outlines, black text, protocol labels
+// on every arrow, light grey only inside the three dashed groups.
+
+digraph SmartDeskLight {
+  graph [
+    rankdir=LR,
+    fontname="Helvetica",
+    bgcolor="white",
+    nodesep=0.35,
+    ranksep=0.7,
+    pad=0.3,
+    newrank=true,
+    splines=spline,
+    label=<<B>SmartDeskLight - System Architecture</B>>,
+    labelloc=t,
+    labeljust=l,
+    fontsize=16
+  ];
+  node [
+    shape=box,
+    style=filled,
+    fillcolor="white",
+    color="black",
+    fontcolor="black",
+    fontname="Helvetica",
+    fontsize=11,
+    penwidth=1.0,
+    margin="0.15,0.08"
+  ];
+  edge [
+    color="black",
+    fontcolor="black",
+    fontname="Helvetica",
+    fontsize=9.5,
+    arrowsize=0.7,
+    penwidth=1.0
+  ];
+
+  // ------------------------------------------------------------ Sensor Node
+  subgraph cluster_node {
+    label=<<B>Sensor Node</B>>;
+    labeljust=l;
+    fontsize=12;
+    style="dashed,filled";
+    fillcolor="#f2f2f2";
+    color="black";
+
+    bh1750   [label=<<B>BH1750</B><BR/>ambient light (lux)>];
+    tcs34725 [label=<<B>TCS34725</B><BR/>RGBC / CCT>];
+    pir      [label=<<B>PIR</B><BR/>motion / presence>];
+    node_mcu [label=<<B>ESP32 sensor node</B><BR/>telemetry ~1 s<BR/>heartbeat 2 s>];
+
+    bh1750   -> node_mcu [label="I2C"];
+    tcs34725 -> node_mcu [label="I2C"];
+    pir      -> node_mcu [label="GPIO"];
+  }
+
+  // ---------------------------------------------------------------- Gateway
+  subgraph cluster_gateway {
+    label=<<B>Gateway</B>>;
+    labeljust=l;
+    fontsize=12;
+    style="dashed,filled";
+    fillcolor="#f2f2f2";
+    color="black";
+
+    vl53l0x [label=<<B>VL53L0X</B><BR/>ToF distance>];
+    ina219  [label=<<B>INA219</B><BR/>lamp V / I / P>];
+
+    gw_mcu [shape=plain, label=<
+      <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" BGCOLOR="white" COLOR="black">
+        <TR><TD COLSPAN="2"><B>ESP32-S3 gateway (FreeRTOS)</B></TD></TR>
+        <TR><TD>ControlTask</TD><TD>EspNowRxTask</TD></TR>
+        <TR><TD>SensorTask</TD><TD>CloudTask</TD></TR>
+      </TABLE>
+    >];
+
+    servos [label=<<B>Servo x3</B><BR/>diffuser / ND / warm filter>];
+    led    [label=<<B>LED lamp</B><BR/>12 V via MOSFET>];
+
+    vl53l0x -> gw_mcu [label="I2C"];
+    ina219  -> gw_mcu [label="I2C"];
+    gw_mcu  -> servos [label="PWM"];
+    gw_mcu  -> led    [label="PWM"];
+
+  }
+
+  // ------------------------------------------------------------------ Cloud
+  subgraph cluster_cloud {
+    label=<<B>Cloud</B>>;
+    labeljust=l;
+    fontsize=12;
+    style="dashed,filled";
+    fillcolor="#f2f2f2";
+    color="black";
+
+    emqx      [label=<<B>EMQX</B><BR/>MQTT broker (self-hosted)>];
+    postgres  [label=<<B>PostgreSQL</B><BR/>sdl_* history tables>];
+    dashboard [label=<<B>Web dashboard</B><BR/>Next.js, SSE to browser>];
+    llm       [label=<<B>OpenRouter</B><BR/>LLM chat completions>];
+    discord   [label=<<B>Discord</B><BR/>alert channel>];
+
+    emqx     -> postgres  [label="rule engine\nINSERT"];
+    postgres -> dashboard [label="SQL SELECT\n(history)"];
+    emqx     -> dashboard [label="MQTT subscribe\n@msg/sdl/# (live)"];
+
+    { rank=same; llm; emqx; discord; }
+    { rank=same; postgres; dashboard; }
+  }
+
+  // ------------------------------------------------------- layout only
+  // Keep the three groups in one row: each group gets its own columns, with an
+  // empty column between groups so cross-group labels sit in the gap.
+  node_mcu -> vl53l0x [style=invis, minlen=2];
+  node_mcu -> ina219  [style=invis, minlen=2];
+  servos   -> emqx    [style=invis];
+  led      -> llm     [style=invis];
+
+  // ------------------------------------------------------- cross-group links
+  node_mcu -> gw_mcu [label="ESP-NOW\nseq + ACK"];
+  gw_mcu -> emqx    [label="MQTTS 8883\n@msg/sdl/gw/*, sensor/*"];
+  gw_mcu -> llm     [label="HTTPS\n/chat/completions"];
+  // Discord always lands at the top of its column; a head label keeps the text
+  // clear of the Gateway group's border.
+  gw_mcu -> discord [headlabel="HTTPS\nwebhook", labeldistance=7.5, labelangle=17];
+  // Commands flow dashboard -> gateway; drawn as a reversed ranked edge so it
+  // is routed with the other gateway <-> cloud links instead of looping round.
+  gw_mcu -> dashboard [label="@msg/sdl/cmd\n(MQTT via EMQX)", style=dashed, dir=back];
+}
