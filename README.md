@@ -78,7 +78,7 @@ flowchart TB
   linkStyle 3 stroke:#FF6B6B,stroke-width:2px
 ```
 
-<sub>ไดอะแกรมแบบละเอียดพร้อมงาน FreeRTOS และหัวข้อ E: [`docs/architecture.png`](docs/architecture.png)</sub>
+<sub>แผนภาพสถาปัตยกรรมแบบรายงาน (โหนด · เกตเวย์และงาน FreeRTOS · EMQX / PostgreSQL / OpenRouter / Discord): [`docs/architecture.png`](docs/architecture.png) · [SVG](docs/architecture.svg) · แก้ที่ [`docs/architecture.dot`](docs/architecture.dot) แล้ว render ใหม่ด้วย Graphviz</sub>
 
 ## ลำดับการทำงาน
 
