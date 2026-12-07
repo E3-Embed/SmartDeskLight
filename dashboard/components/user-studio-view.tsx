@@ -10,6 +10,7 @@ import {
 } from "react";
 import { formatQueuedSummary } from "@/lib/command-buffer";
 import { derive, type Derived, type Tone } from "@/lib/derive";
+import { FILTERS } from "@/lib/filters";
 import {
   clamp,
   formatKelvin,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/offline-damp";
 import { useCommandSender } from "@/lib/use-command-sender";
 import type { Alert, Mode, PublicState, QueuedCommandsSummary } from "@/lib/types";
+import { FilterControls } from "./filter-controls";
 import {
   AlertBanner,
   BrandLogo,
@@ -116,23 +118,7 @@ const LUX_MIN = 200;
 const LUX_MAX = 750;
 const PRESET_NOTCHES = [300, 500, 700];
 
-const LENSES = [
-  {
-    key: "diffuser",
-    name: "Soft diffuser",
-    labelY: 136,
-  },
-  {
-    key: "nd",
-    name: "Glare shield",
-    labelY: 160,
-  },
-  {
-    key: "warm",
-    name: "Warm filter",
-    labelY: 184,
-  },
-] as const;
+const LENSES = FILTERS.map((filter, position) => ({ ...filter, labelY: 136 + position * 24 }));
 
 function studioStatusMeta(
   derived: Derived,
@@ -172,7 +158,7 @@ function comfortDescriptor(derived: Derived, phase: ConnectionPhase): string {
 }
 
 function activeLensSummary(filters: [boolean, boolean, boolean]): string {
-  const names = LENSES.filter((_, idx) => filters[idx]).map((lens) => lens.name);
+  const names = LENSES.filter((lens) => filters[lens.index]).map((lens) => lens.name);
   return names.length > 0 ? names.join(" · ") : "Direct beam";
 }
 
@@ -250,7 +236,7 @@ function StudioLampStage({
   const activeYByLens: (number | null)[] = [null, null, null];
   let activeSlot = 0;
   for (let i = 0; i < LENSES.length; i += 1) {
-    if (derived.filters[i]) {
+    if (derived.filters[LENSES[i].index]) {
       activeYByLens[i] = 146 + activeSlot * 11;
       activeSlot += 1;
     }
@@ -540,10 +526,10 @@ function StudioLampStage({
 
           {/* Sleek elliptical optical glass lenses (slide down under shade ONLY when active) */}
           {LENSES.map((lens, idx) => {
-            const engaged = derived.filters[idx];
+            const engaged = derived.filters[lens.index];
             const activeY = activeYByLens[idx];
             const cy = activeY ?? 132;
-            const glass = glassStyles[idx];
+            const glass = glassStyles[lens.index];
             return (
               <g
                 key={lens.key}
@@ -578,9 +564,9 @@ function StudioLampStage({
         {/* Clean right-side Optics legend (leader hairlines appear ONLY for engaged lenses) */}
         <g className="hidden sm:inline">
           {LENSES.map((lens, idx) => {
-            const engaged = derived.filters[idx];
+            const engaged = derived.filters[lens.index];
             const activeY = activeYByLens[idx];
-            const glass = glassStyles[idx];
+            const glass = glassStyles[lens.index];
             const swatchY = lens.labelY - 4;
             return (
               <g key={`${lens.key}-callout`}>
@@ -1273,6 +1259,7 @@ export function UserStudioApp() {
 
           {/* Main Attraction: Architectural Lamp Elevation */}
           <section aria-label="Lamp optical diagram" className="my-auto w-full">
+            <FilterControls derived={derived} />
             <StudioLampStage
               derived={derived}
               confirmedOffline={damped.confirmedOffline}

@@ -22,8 +22,11 @@ struct SensorSample {
 
 namespace sensors {
 
-// Brings up the I2C bus and probes both sensors. Safe to call once from setup().
+// Brings up the I2C sensors and starts the PIR warm-up timer.
 void begin();
+
+// Polls the PIR without waiting and returns its filtered presence state.
+bool readPir();
 
 // Re-probe and print I2C presence so USB reconnects do not hide the boot result.
 void reportPresence();

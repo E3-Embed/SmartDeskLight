@@ -1,0 +1,4 @@
+/node_modules/
+/.tscircuit/
+/.tscircuit-build-history/
+/dist/

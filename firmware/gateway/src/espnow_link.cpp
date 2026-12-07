@@ -93,6 +93,7 @@ app::NodeState *nodeSlot(uint8_t id) {
 
 // Returns true if this packet is new; false if it is a retry we already have.
 bool updateNodeTable(const SdlTelemetry &pkt) {
+  if (!sdlValidLux(pkt.lux)) return false;
   app::StateLock lock;
   app::NodeState *slot = nodeSlot(pkt.node_id);
   if (!slot) return false;
@@ -121,6 +122,7 @@ void updateNodeSys(const SdlSysStatus &pkt) {
     if (!slot) return;
     slot->sysSeen = true;
     slot->lastSysMs = millis();
+    slot->pirPresent = pkt.pir_present == 1;
     slot->uptimeS = pkt.uptime_s;
     slot->freeHeap = pkt.free_heap;
     slot->minFreeHeap = pkt.min_free_heap;

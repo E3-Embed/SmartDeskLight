@@ -13,6 +13,7 @@
 #include "ai_client.h"
 #include "app.h"
 #include "ca_bundle.h"
+#include "lamp.h"
 #include "ring_buffer.h"
 #include "secrets.h"
 
@@ -40,12 +41,28 @@ uint32_t wifiRetries = 0;    // WiFi.reconnect() calls
 uint32_t mqttFails = 0;      // TLS or MQTT connect attempts that failed
 
 // ---------------------------------------------------------------- dashboard commands
-// Payloads on @msg/sdl/cmd:  {"mode":"coding"}  or  {"feedback":"too_bright"|"too_dim"}
+// Filter test payloads on @msg/sdl/cmd: {"filter":"nd","enabled":true} or {"filter":"auto"}.
 void onMqttMessage(char *topic, byte *payload, unsigned int length) {
   JsonDocument doc;
   if (deserializeJson(doc, reinterpret_cast<const char *>(payload), length)) return;
 
   app::ControlEvent ev{};
+  const char *filter = doc["filter"];
+  if (filter) {
+    if (!strcmp(filter, "auto")) {
+      ev.type = app::EventType::AutoFilters;
+    } else {
+      if (!doc["enabled"].is<bool>()) return;
+      if (!strcmp(filter, "diffuser")) ev.filter = lamp::kDiffuser;
+      else if (!strcmp(filter, "nd")) ev.filter = lamp::kNd;
+      else if (!strcmp(filter, "warm")) ev.filter = lamp::kWarm;
+      else return;
+      ev.type = app::EventType::SetFilter;
+      ev.filterIn = doc["enabled"].as<bool>();
+    }
+    xQueueSend(app::qControl, &ev, 0);
+    return;
+  }
   const char *mode = doc["mode"];
   if (mode && app::modeFromString(mode, ev.mode)) {
     ev.type = app::EventType::SetMode;
@@ -193,9 +210,9 @@ void publishState() {
     for (const auto &n : s.nodes) {
       if (!n.used) continue;
       char key[24];
-      snprintf(key, sizeof(key), "n%u_lux", n.id);   d[key] = n.lux;
-      snprintf(key, sizeof(key), "n%u_cct", n.id);   d[key] = n.cct;
       if (n.received > 0) {  // telemetry age only makes sense once telemetry has arrived
+        snprintf(key, sizeof(key), "n%u_lux", n.id);   d[key] = n.lux;
+        snprintf(key, sizeof(key), "n%u_cct", n.id);   d[key] = n.cct;
         snprintf(key, sizeof(key), "n%u_age_s", n.id); d[key] = (now - n.lastSeenMs) / 1000;
         snprintf(key, sizeof(key), "n%u_rx", n.id);    d[key] = n.received;
         snprintf(key, sizeof(key), "n%u_seq", n.id);   d[key] = n.lastSeq;
@@ -226,8 +243,13 @@ void publishState() {
     d["diffuser"] = s.lamp.filters[0] ? 1 : 0;
     d["nd"] = s.lamp.filters[1] ? 1 : 0;
     d["warm"] = s.lamp.filters[2] ? 1 : 0;
+    d["filter_ready"] = s.lamp.filterReady;
+    d["filter_manual"] = s.lamp.filterManual;
     d["pwm"] = s.lamp.pwm;
     d["safe"] = s.lamp.safe ? 1 : 0;
+    d["away"] = s.lamp.away ? 1 : 0;
+    d["sensor_ready"] = s.lamp.sensorReady ? 1 : 0;
+    d["sensor_offline"] = s.lamp.sensorOffline ? 1 : 0;
     d["mode"] = app::modeName(s.mode);
     d["target_lux"] = s.profile.targetLux;
     d["target_cct"] = s.profile.targetCct;
@@ -289,7 +311,18 @@ void publishGatewayTelemetry() {
     doc["nodes"] = nodes;
     doc["mode"] = app::modeName(app::state.mode);
     doc["safe"] = app::state.lamp.safe ? 1 : 0;
+    doc["away"] = app::state.lamp.away ? 1 : 0;
+    doc["sensor_ready"] = app::state.lamp.sensorReady ? 1 : 0;
+    doc["sensor_offline"] = app::state.lamp.sensorOffline ? 1 : 0;
     doc["pwm"] = app::state.lamp.pwm;
+    doc["target_lux"] = app::state.profile.targetLux;
+    doc["target_cct"] = app::state.profile.targetCct;
+    doc["ai"] = app::state.profile.fromAi ? 1 : 0;
+    doc["diffuser"] = app::state.lamp.filters[0] ? 1 : 0;
+    doc["nd"] = app::state.lamp.filters[1] ? 1 : 0;
+    doc["warm"] = app::state.lamp.filters[2] ? 1 : 0;
+    doc["filter_ready"] = app::state.lamp.filterReady;
+    doc["filter_manual"] = app::state.lamp.filterManual;
 
     // Live local sensors on the 2 s topic too: presence and power should not wait for the
     // 10 s state snapshot. The dashboard prefers these when they are newer.
@@ -436,13 +469,13 @@ void maybeRunAi(bool online) {
   bool requested = xEventGroupGetBits(app::events) & app::kBitAiRequest;
   bool periodic = millis() - lastAiMs > cfg::kAiPeriodMs;
   if (!online || !(requested || periodic)) return;
-  xEventGroupClearBits(app::events, app::kBitAiRequest);
-  lastAiMs = millis();
 
   ai::Context ctx{};
   {
     app::StateLock lock;
     const auto &s = app::state;
+    if (!s.lamp.sensorReady || s.lamp.safe || s.lamp.away) return;
+    xEventGroupClearBits(app::events, app::kBitAiRequest);
     for (const auto &n : s.nodes) {
       if (n.used && n.id == cfg::kPrimaryNodeId) {
         ctx.lux = n.lux;
@@ -450,24 +483,35 @@ void maybeRunAi(bool online) {
       }
     }
     ctx.distMm = s.local.distMm;
-    ctx.presence = s.local.presence;
+    ctx.presence = !s.lamp.away;
     ctx.mode = s.mode;
     for (int i = 0; i < 3; i++) ctx.filters[i] = s.lamp.filters[i];
     ctx.pwm = s.lamp.pwm;
     memcpy(ctx.feedback, s.feedback, sizeof(ctx.feedback));
     ctx.feedbackCount = s.feedbackCount;
   }
+  lastAiMs = millis();
   time_t t = time(nullptr);
   struct tm local;
   localtime_r(&t, &local);
   ctx.hour = app::nowEpoch() ? local.tm_hour : 12;
 
   app::ControlEvent ev{};
-  if (ai::requestProfile(ctx, ev.profile)) {
-    ev.type = app::EventType::NewProfile;
-    xQueueSend(app::qControl, &ev, pdMS_TO_TICKS(100));
-  } else {
-    Serial.println("[ai] unavailable, keeping rule-based profile");
+  ev.type = app::EventType::NewProfile;
+  ev.mode = ctx.mode;
+  if (!ai::requestProfile(ctx, ev.profile)) {
+    ev.profile.fromAi = false;
+    Serial.println("[ai] unavailable, switching to rule-based profile");
+  }
+  xQueueSend(app::qControl, &ev, pdMS_TO_TICKS(100));
+}
+
+void aiTask(void *) {
+  // Keep the first request pending until Wi-Fi, time and sensor data are ready.
+  app::requestAiProfile();
+  for (;;) {
+    maybeRunAi((xEventGroupGetBits(app::events) & app::kBitWifiUp) && timeValid());
+    vTaskDelay(pdMS_TO_TICKS(200));
   }
 }
 
@@ -506,6 +550,10 @@ void task(void *) {
   mqtt.setBufferSize(4096);  // must exceed the largest payload (the gw/state snapshot) plus header
   mqtt.setKeepAlive(cfg::kMqttKeepAliveSec);
   mqtt.setSocketTimeout(5);
+  if (ai::enabled() &&
+      xTaskCreatePinnedToCore(aiTask, "lighting-ai", 12288, nullptr, 1, nullptr, 0) != pdPASS) {
+    Serial.println("[ai] Could not start worker, using rule-based profile");
+  }
 
   for (;;) {
     bool wifiUp = ensureWifi();
@@ -554,7 +602,6 @@ void task(void *) {
     }
 
     handleAlerts(wifiUp && tlsReady, mqttUp);
-    maybeRunAi(wifiUp && tlsReady);
 
     {
       app::StateLock lock;

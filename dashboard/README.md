@@ -66,8 +66,9 @@ browser ──SSE /api/stream──▶ Next server ◀── MQTTS 8883 ──�
 
 ### State ที่แดชบอร์ดแยกแยะ
 
-`waiting → stale → fault → emergency → away → adjusting → steady` (เรียงตามลำดับความสำคัญ)
-และ `offline` เมื่อ broker หรือ retained status บอกว่าหลุด
+**Steady** เมื่อ lux อยู่ในช่วง ±7% ของเป้า และ **Adjusting light** เมื่ออยู่นอกช่วง **Away** อิงสถานะ Gateway หลังไม่พบคนต่อเนื่อง 5 นาที **Safety stop** อิงปุ่มบนตัวโคม ส่วน **Sensor offline** อิงการขาดค่า lux ที่ใช้ได้เกิน 10 วินาทีจาก Gateway
+
+**Lamp offline** เมื่อ Dashboard ไม่ได้รับข้อมูลจาก Gateway เกิน 12 วินาที หรือได้รับสถานะหลุดจาก MQTT การขาดข้อมูลอาจเกิดที่ Wi-Fi หรือระหว่าง Gateway กับ broker
 
 ## การตั้งค่า (`.env.local`)
 
@@ -186,12 +187,12 @@ docker compose -f docker-compose.prod.yml up -d
 | Topic | ทิศทาง | ความถี่ | ข้อมูล |
 |---|---|---|---|
 | `@msg/sdl/gw/state` | gw → cloud | ~10 s | snapshot โคม + ค่าล่าสุดของโหนด (flat JSON) |
-| `@msg/sdl/gw/telemetry` | gw → cloud | 2 s | Wi-Fi, heap, uptime, NTP, reset |
+| `@msg/sdl/gw/telemetry` | gw → cloud | ~1 s | Wi-Fi, heap, uptime, NTP, reset และ [สถานะโคม](../docs/protocols.md#สถานะโคม) |
 | `@msg/sdl/gw/status` | gw → cloud | retained | `"online"` / `"offline"` (Last Will) |
 | `@msg/sdl/sensor/telemetry` | gw → cloud | ~1 s | `node_id, seq, ts, lux, r, g, b, c, cct` (`ts` = epoch วินาที, `cct=0` = อ่านสีไม่ได้) |
 | `@msg/sdl/sensor/health` | gw → cloud | 2 s | `uptime_s, heap, heap_min, temp_c, reset, tx_acked, tx_attempts` |
 | `@msg/sdl/sensor/status` | gw → cloud | retained, refresh 30 s | presence map `{"ts":…,"N1":"online"}` |
-| `@msg/sdl/cmd` | dashboard → gw | ตามคำสั่ง | `{"mode":"…"}` / `{"feedback":"…"}` |
+| `@msg/sdl/cmd` | dashboard → gw | ตามคำสั่ง | `{"mode":"…"}` / `{"feedback":"…"}` / [คำสั่งทดสอบฟิลเตอร์](../docs/protocols.md#คำสั่งทดสอบฟิลเตอร์) |
 | `@msg/sdl/alert` | gw → cloud | event | ข้อความ plain text |
 
 - ทุก topic อยู่ใต้ `@msg/sdl/#` — subscribe ครั้งเดียวพอ

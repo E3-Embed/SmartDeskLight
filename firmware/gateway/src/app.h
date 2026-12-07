@@ -44,6 +44,7 @@ struct NodeState {
   // purpose: a node that is alive but has no sensor data must not look like fresh lux.
   bool sysSeen = false;
   uint32_t lastSysMs = 0;
+  bool pirPresent = false;  // filtered presence from the last heartbeat
   uint32_t uptimeS = 0;
   uint32_t freeHeap = 0;
   uint32_t minFreeHeap = 0;
@@ -54,7 +55,7 @@ struct NodeState {
   int16_t tempCdeg = 0;     // SoC temperature as reported by the node, 0.1 C units
 };
 
-// Which local sensor currently sees someone. Stored as bits so the cloud can say "both".
+// Which sensor currently sees someone. Stored as bits so the cloud can say "both".
 enum PresenceSource : uint8_t {
   kPresencePir = 1u << 0,
   kPresenceToF = 1u << 1,
@@ -78,8 +79,13 @@ struct LocalSensors {
 
 struct LampState {
   bool filters[3] = {false, false, false};
+  uint8_t filterReady = 0;   // bit per filter in lamp::Filter order
+  uint8_t filterManual = 0;
   uint8_t pwm = 0;
-  bool safe = false;  // safe state (stop button or fault)
+  bool safe = false;  // physical stop button is latched
+  bool away = false;
+  bool sensorReady = false;
+  bool sensorOffline = false;
 };
 
 struct State {
@@ -95,11 +101,13 @@ struct State {
 };
 
 // ---- messages between tasks
-enum class EventType : uint8_t { StopButton, SetMode, Feedback, NewProfile };
+enum class EventType : uint8_t { StopButton, SetMode, Feedback, NewProfile, SetFilter, AutoFilters };
 struct ControlEvent {
   EventType type;
   Mode mode;        // SetMode
   int8_t feedback;  // Feedback: +1 too bright, -1 too dim
+  uint8_t filter;   // SetFilter: lamp::Filter index
+  bool filterIn;
   Profile profile;  // NewProfile
 };
 

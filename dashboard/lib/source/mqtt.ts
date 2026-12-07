@@ -8,6 +8,7 @@ import {
   requeueServerCommands,
   serverCommandBuffer,
 } from "../command-buffer";
+import type { FilterCommand } from "../filters";
 import { applyMessage, setLink, setQueuedCommands, snapshot as readSnapshot } from "../store";
 import { TOPIC_CMD, TOPIC_WILDCARD } from "../topics";
 
@@ -99,6 +100,7 @@ export function startMqtt(): void {
     password,
     keepalive: 30,
     clean: true,
+    queueQoSZero: false,  // Bench commands expire on disconnect.
     reconnectPeriod: 3000,
     connectTimeout: 8000,
     // The broker uses a Let's Encrypt certificate for a nip.io host; set
@@ -162,9 +164,13 @@ export function sendOrBufferMqttCmd(command: CommandPayload): {
   return { queued: true, queue };
 }
 
-export function publishCmd(payload: Record<string, string>): boolean {
+export async function publishFilterCmd(command: FilterCommand): Promise<boolean> {
   const client = globalRef.__sdlMqttClient;
-  if (!client || !client.connected) return false;
-  client.publish(TOPIC_CMD, JSON.stringify(payload), { qos: 1 });
-  return true;
+  if (!client || !isMqttLampReady()) return false;
+  try {
+    await client.publishAsync(TOPIC_CMD, JSON.stringify(command), { qos: 0 });
+    return true;
+  } catch {
+    return false;
+  }
 }

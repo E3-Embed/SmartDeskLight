@@ -70,7 +70,7 @@
 หมายเหตุ:
 - `n<id>_age_s` = อายุของค่าที่วัดได้ล่าสุด
 - `n<id>_sys_age_s` = อายุของ heartbeat ล่าสุด
-- `presence` = PIR ที่เกตเวย์
+- `presence` รวม PIR ของ Sensor Node หลักกับ VL53L0X ของ Gateway โดย `presence_src` ระบุแหล่งที่ตรวจพบ
 - `safe` = สถานะปลอดภัยของโคม
 - `target_lux` / `target_cct` / `pwm` ใช้ได้กับกราฟช่วง 5 นาที (ข้อมูลสด)
 
