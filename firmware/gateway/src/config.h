@@ -16,7 +16,7 @@ constexpr int kPinStopButton = 4;    // INPUT_PULLUP, active low
 // Servos must stay inside 1-21/35-45/47-48: ESP32Servo enforces that list and attach()
 // silently fails outside it.
 constexpr int kPinServo[3] = {15, 16, 17};  // 0 = diffuser, 1 = ND, 2 = warm/CTO
-constexpr int kPinLedPwm = 18;       // dimming input of the constant-current LED driver
+constexpr int kPinLedPwm = 18;       // HIGH/PWM input of the LED MOSFET module
 constexpr int kPinStatusLed = 2;     // external status LED; the on-board WS2812 is GPIO48
 constexpr int kPinRgbLed = 48;       // ESP32-S3-DevKitC-1 on-board WS2812 (single pixel)
 
@@ -29,7 +29,7 @@ constexpr uint32_t kServoSettleMs = 700;        // detach after this long (move 
 constexpr uint32_t kServoMinIntervalMs = 10000; // rate limit: at most one filter change per 10 s
 
 // ---------------------------------------------------------------- LED PWM
-constexpr uint32_t kLedPwmFreqHz = 5000;
+constexpr uint32_t kLedPwmFreqHz = 1000;  // Below the XY-GMOS 2.5 kHz PWM limit
 constexpr uint8_t kLedPwmBits = 8;   // duty 0..255
 constexpr uint8_t kSafePwm = 128;    // "LED at medium" in the safe state
 
@@ -46,6 +46,29 @@ constexpr uint32_t kNodeLostMs = 30000;  // no packet for 30 s -> "node lost" al
 constexpr uint32_t kPresenceTimeoutMs = 5UL * 60UL * 1000UL;  // dim when nobody is at the desk
 constexpr int kFeedbackHistory = 5;
 constexpr float kFeedbackStep = 0.15f;   // "too bright / too dim" changes target by 15 %
+
+// ---------------------------------------------------------------- gateway sensors
+// PIR and VL53L0X both feed presence; INA219 measures the lamp's own power.
+constexpr uint32_t kSensorPeriodMs = 200;      // SensorTask cadence
+constexpr uint32_t kSensorRetryMs = 5000;      // re-init a missing/stuck sensor this often
+constexpr uint8_t kSensorFailLimit = 10;       // consecutive failed reads -> mark it missing
+constexpr uint32_t kPirWarmupMs = 30000;       // HC-SR501 needs 30-60 s to settle after power-up
+constexpr uint32_t kPirConfirmMs = 400;        // HIGH for this long = real motion, not a glitch
+constexpr uint32_t kPirHoldMs = 30000;         // bridge the module's own retrigger dead time
+// Mount the VL53L0X pointing down at the chair/desk. Calibrate this on the bench: it must
+// sit clearly below the empty-desk distance and above a seated person's head. The default
+// is deliberately conservative (PIR is the primary detector) so an empty desk is not read
+// as a person just because the lamp head is close to the surface.
+constexpr uint16_t kPresenceDistanceMm = 300;
+constexpr uint16_t kDistanceValidMaxMm = 2000;  // 8190 means "no target"; far irrelevant walls
+constexpr uint32_t kDistanceConfirmMs = 400;    // two close samples before counting presence
+constexpr uint32_t kDistanceHoldMs = 10000;     // a hand or book crossing the beam must not drop it
+constexpr float kInaShuntOhms = 0.1f;           // shunt on the common INA219 breakout
+constexpr float kInaMaxCurrentA = 2.0f;         // sets Current_LSB / calibration
+constexpr uint32_t kEnergyDtMaxMs = 1000;       // clamp gaps after a blocking sensor init
+// Bench debugging: log PIR edges and a 1 s presence and INA219 summary to Serial.
+constexpr bool kSensorDebug = true;
+constexpr uint32_t kSensorDebugPeriodMs = 1000;
 
 // ---------------------------------------------------------------- nodes / ESP-NOW
 constexpr int kMaxNodes = 8;
@@ -80,7 +103,7 @@ constexpr uint16_t kMqttPort = 8883;  // NPMplus terminates TLS; EMQX itself lis
 // built-in bundle (see ca_bundle.h), so the firmware does a normal chain check: no PEM and no
 // leaf fingerprint in secrets.h.
 constexpr uint32_t kStatePeriodMs = 10000;        // full snapshot on @msg/sdl/gw/state
-constexpr uint32_t kGwTelemetryPeriodMs = 2000;   // gateway health on @msg/sdl/gw/telemetry (matches the node heartbeat)
+constexpr uint32_t kGwTelemetryPeriodMs = 1000;   // gateway health on @msg/sdl/gw/telemetry (matches the node heartbeat)
 // MQTT PINGREQ interval. The broker declares us dead after 1.5x this, which is also how
 // long the retained Last Will on @msg/sdl/gw/status takes to flip to "offline".
 constexpr uint16_t kMqttKeepAliveSec = 30;

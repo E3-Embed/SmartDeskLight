@@ -1,5 +1,14 @@
 export type Mode = "reading" | "coding" | "drawing";
 
+export type Feedback = "too_bright" | "too_dim";
+
+export interface QueuedCommandsSummary {
+  count: number;
+  mode: Mode | null;
+  feedback: Feedback[];
+  updatedAt: number | null;
+}
+
 export type LinkState = "connecting" | "online" | "offline" | "error";
 
 export type SourceKind = "mock" | "mqtt";
@@ -33,10 +42,21 @@ export interface GatewaySnapshot {
   n1_temp_c?: number;
   n1_sys_age_s?: number;
   dist_mm?: number;
+  dist_ok?: number;
+  tof_ok?: number;
   presence?: number;
+  presence_src?: string;
   lamp_mW?: number;
   bus_V?: number;
   current_mA?: number;
+  ina_ok?: number;
+  energy_Wh?: number;
+  energy_reading_Wh?: number;
+  energy_coding_Wh?: number;
+  energy_drawing_Wh?: number;
+  power_reading_mW?: number;
+  power_coding_mW?: number;
+  power_drawing_mW?: number;
   diffuser?: number;
   nd?: number;
   warm?: number;
@@ -74,6 +94,16 @@ export interface GatewayTelemetry {
   mode?: string;
   safe?: number;
   pwm?: number;
+  dist_mm?: number;
+  dist_ok?: number;
+  tof_ok?: number;
+  presence?: number;
+  presence_src?: string;
+  lamp_mW?: number;
+  bus_V?: number;
+  current_mA?: number;
+  ina_ok?: number;
+  energy_Wh?: number;
   buffered?: number;
   dropped?: number;
   [key: string]: number | string | undefined;
@@ -146,6 +176,7 @@ export interface PublicState {
   gatewayAt: number | null;
   sensors: SensorState;
   alerts: Alert[];
+  queuedCommands?: QueuedCommandsSummary;
   mockScenario: string | null;
   serverTime: number;
 }

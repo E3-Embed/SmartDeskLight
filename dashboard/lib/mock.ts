@@ -1,8 +1,17 @@
 import {
+  type CommandPayload,
+  drainServerCommands,
+  enqueueServerCommand,
+  peekServerCommandSummary,
+  type QueuedCommandsSummary,
+  serverCommandBuffer,
+} from "./command-buffer";
+import {
   applyMessage,
   raiseAlert,
   seedSamples,
   setLink,
+  setQueuedCommands,
   setScenario,
 } from "./store";
 import {
@@ -33,6 +42,7 @@ interface Sim {
   buffered: number;
   dropped: number;
   powerMw: number;
+  energyWh: number;
   tick: number;
   dirty: boolean;
   lastGatewayAt: number;
@@ -102,6 +112,7 @@ function newSim(): Sim {
     buffered: 0,
     dropped: 0,
     powerMw: 2700,
+    energyWh: 0.42,
     tick: 0,
     dirty: true,
     lastGatewayAt: 0,
@@ -130,10 +141,15 @@ function statePayload(sim: Sim) {
     n1_temp_c: 43.7,
     n1_sys_age_s: sim.scenario === "fault" ? 30 : 1,
     dist_mm: sim.presence ? Math.round(530 + noise(sim, 35)) : 0,
+    dist_ok: sim.presence ? 1 : 0,
+    tof_ok: 1,
     presence: sim.presence ? 1 : 0,
+    presence_src: sim.presence ? "pir+tof" : "none",
     lamp_mW: Math.round(sim.powerMw),
-    bus_V: Number((5.02 + noise(sim, 0.03)).toFixed(2)),
-    current_mA: Math.round(sim.powerMw / 5.02),
+    bus_V: Number((12.04 + noise(sim, 0.03)).toFixed(2)),
+    current_mA: Math.round(sim.powerMw / 12.04),
+    ina_ok: 1,
+    energy_Wh: Number(sim.energyWh.toFixed(3)),
     diffuser: sim.filters[0] ? 1 : 0,
     nd: sim.filters[1] ? 1 : 0,
     warm: sim.filters[2] ? 1 : 0,
@@ -170,6 +186,16 @@ function gatewayPayload(sim: Sim, reset = "poweron") {
     mode: sim.mode,
     safe: sim.safe ? 1 : 0,
     pwm: Math.round(sim.pwm),
+    dist_mm: sim.presence ? Math.round(530 + noise(sim, 35)) : 0,
+    dist_ok: sim.presence ? 1 : 0,
+    tof_ok: 1,
+    presence: sim.presence ? 1 : 0,
+    presence_src: sim.presence ? "pir+tof" : "none",
+    lamp_mW: Math.round(sim.powerMw),
+    bus_V: Number((12.04 + noise(sim, 0.03)).toFixed(2)),
+    current_mA: Math.round(sim.powerMw / 12.04),
+    ina_ok: 1,
+    energy_Wh: Number(sim.energyWh.toFixed(3)),
     buffered: sim.buffered,
     dropped: sim.dropped,
   });
@@ -249,6 +275,7 @@ function advance(sim: Sim) {
   sim.tick += 1;
   sim.uptime += 1;
   sim.seq += 1;
+  sim.energyWh += sim.powerMw / 1000 / 3600;  // one tick is one second
   if (sim.rng() > 0.002) sim.rx += 1;
 
   if (sim.scenario === "fault") {
@@ -309,7 +336,7 @@ function loop() {
     once(
       sim,
       "fault",
-      "ไม่มีข้อมูลจากโหนดเซนเซอร์ 1: ยึดความสว่างระดับปลอดภัย",
+      "Sensor node N1 timeout: holding safe output",
     );
   }
   if (sim.scenario === "safe") {
@@ -371,17 +398,18 @@ export function setMockScenario(next: MockScenario): void {
   if (!sim) return;
 
   const previous = sim.scenario;
+  const wasOffline = previous === "offline" && next !== "offline";
   sim.scenario = next;
   setScenario(next);
 
-  if (previous === "offline" && next !== "offline") {
+  if (wasOffline) {
     setLink("online");
     applyMessage(TOPIC_GATEWAY_STATUS, "online");
     sim.buffered = 0;
-    raiseAlert("เชื่อมต่อคลาวด์กลับมาแล้ว: ส่งข้อมูลที่ค้างอยู่ครบ");
+    raiseAlert("Cloud connection restored: buffered readings flushed");
   }
   if (next === "offline") {
-    setLink("offline", "จำลอง: gateway ขาดการเชื่อมต่อ");
+    setLink("offline", "Simulated: gateway disconnected");
     applyMessage(TOPIC_GATEWAY_STATUS, "offline");
   }
   if (next === "fault") {
@@ -402,6 +430,7 @@ export function setMockScenario(next: MockScenario): void {
     sim.uptime = 0;
     sim.rx = 0;
     sim.seq = 0;
+    sim.energyWh = 0;
     sim.safe = false;
     sim.presence = true;
     sim.pwm = 0;
@@ -410,12 +439,13 @@ export function setMockScenario(next: MockScenario): void {
     sim.targetCct = profile.targetCct;
     sim.filters = profile.filters;
     sim.alertsSent.clear();
-    raiseAlert("Gateway รีสตาร์ท (panic) — uptime กลับเป็น 0");
+    raiseAlert("Gateway restarted (panic) — uptime reset to 0");
     publishGateway(sim, "panic");
     sim.scenario = "normal";
     setScenario("normal");
     sim.dirty = true;
     publishState(sim);
+    flushMockBuffer(wasOffline);
     return;
   }
   if (next === "normal") {
@@ -431,10 +461,34 @@ export function setMockScenario(next: MockScenario): void {
   sim.dirty = true;
   publishState(sim);
   publishGateway(sim);
+  flushMockBuffer(wasOffline);
+}
+
+function flushMockBuffer(wasOffline: boolean): void {
+  if (!wasOffline || serverCommandBuffer().isEmpty()) return;
+  const payloads = drainServerCommands();
+  for (const payload of payloads) {
+    mockCommand(payload);
+  }
+  setQueuedCommands(peekServerCommandSummary());
 }
 
 export function mockScenario(): MockScenario {
   return globalRef.__sdlMockSim?.scenario ?? "normal";
+}
+
+export function sendOrBufferMockCmd(command: CommandPayload): {
+  queued: boolean;
+  queue: QueuedCommandsSummary;
+} {
+  const sim = globalRef.__sdlMockSim;
+  if (!sim || sim.scenario === "offline") {
+    const queue = enqueueServerCommand(command);
+    setQueuedCommands(queue);
+    return { queued: true, queue };
+  }
+  mockCommand(command);
+  return { queued: false, queue: peekServerCommandSummary() };
 }
 
 export function mockCommand(command: { mode?: Mode; feedback?: "too_bright" | "too_dim" }): boolean {

@@ -1,13 +1,81 @@
 import mqtt, { type MqttClient } from "mqtt";
-import { applyMessage, setLink } from "../store";
+import {
+  type CommandPayload,
+  drainServerCommands,
+  enqueueServerCommand,
+  peekServerCommandSummary,
+  type QueuedCommandsSummary,
+  requeueServerCommands,
+  serverCommandBuffer,
+} from "../command-buffer";
+import { applyMessage, setLink, setQueuedCommands, snapshot as readSnapshot } from "../store";
 import { TOPIC_CMD, TOPIC_WILDCARD } from "../topics";
+
+const MQTT_FLUSH_SETTLE_MS = 400;
+const MQTT_FLUSH_STEP_MS = 120;
 
 interface MqttGlobal {
   __sdlMqttClient?: MqttClient;
   __sdlMqttStarted?: boolean;
+  __sdlMqttFlushTimer?: ReturnType<typeof setTimeout>;
+  __sdlMqttFlushing?: boolean;
 }
 
 const globalRef = globalThis as unknown as MqttGlobal;
+
+function clearFlushTimer() {
+  if (globalRef.__sdlMqttFlushTimer) {
+    clearTimeout(globalRef.__sdlMqttFlushTimer);
+    globalRef.__sdlMqttFlushTimer = undefined;
+  }
+}
+
+export function isMqttLampReady(): boolean {
+  const client = globalRef.__sdlMqttClient;
+  if (!client || !client.connected) return false;
+  const state = readSnapshot();
+  if (state.status === "offline") return false;
+  return state.status === "online" || state.gateway != null || state.snapshot != null;
+}
+
+async function flushMqttBuffer(): Promise<void> {
+  if (globalRef.__sdlMqttFlushing || !isMqttLampReady()) return;
+  const payloads = drainServerCommands();
+  if (payloads.length === 0) {
+    setQueuedCommands(peekServerCommandSummary());
+    return;
+  }
+
+  globalRef.__sdlMqttFlushing = true;
+  try {
+    for (let i = 0; i < payloads.length; i++) {
+      const client = globalRef.__sdlMqttClient;
+      if (!client || !isMqttLampReady()) {
+        requeueServerCommands(payloads.slice(i));
+        return;
+      }
+      client.publish(TOPIC_CMD, JSON.stringify(payloads[i]), { qos: 1 });
+      if (i < payloads.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, MQTT_FLUSH_STEP_MS));
+      }
+    }
+  } finally {
+    globalRef.__sdlMqttFlushing = false;
+    setQueuedCommands(peekServerCommandSummary());
+    if (isMqttLampReady() && !serverCommandBuffer().isEmpty()) {
+      scheduleMqttFlush(250);
+    }
+  }
+}
+
+function scheduleMqttFlush(delayMs = MQTT_FLUSH_SETTLE_MS) {
+  if (globalRef.__sdlMqttFlushTimer || globalRef.__sdlMqttFlushing) return;
+  if (serverCommandBuffer().isEmpty()) return;
+  globalRef.__sdlMqttFlushTimer = setTimeout(() => {
+    globalRef.__sdlMqttFlushTimer = undefined;
+    void flushMqttBuffer();
+  }, delayMs);
+}
 
 export function startMqtt(): void {
   if (globalRef.__sdlMqttStarted) return;
@@ -42,19 +110,56 @@ export function startMqtt(): void {
   client.on("connect", () => {
     setLink("online");
     client.subscribe(TOPIC_WILDCARD, { qos: 1 }, (error) => {
-      if (error) setLink("error", `subscribe ไม่สำเร็จ: ${error.message}`);
+      if (error) {
+        setLink("error", `subscribe ไม่สำเร็จ: ${error.message}`);
+        return;
+      }
+      if (isMqttLampReady()) scheduleMqttFlush(MQTT_FLUSH_SETTLE_MS);
     });
   });
 
   client.on("message", (topic, payload) => {
     applyMessage(topic, payload.toString());
+    if (isMqttLampReady() && !serverCommandBuffer().isEmpty()) {
+      scheduleMqttFlush(MQTT_FLUSH_SETTLE_MS);
+    }
   });
 
-  client.on("reconnect", () => setLink("connecting"));
+  client.on("reconnect", () => {
+    clearFlushTimer();
+    setLink("connecting");
+  });
   client.on("close", () => {
+    clearFlushTimer();
     if (globalRef.__sdlMqttClient) setLink("offline", "การเชื่อมต่อ broker ขาด");
   });
-  client.on("error", (error) => setLink("error", error.message));
+  client.on("error", (error) => {
+    clearFlushTimer();
+    setLink("error", error.message);
+  });
+}
+
+export function sendOrBufferMqttCmd(command: CommandPayload): {
+  queued: boolean;
+  queue: QueuedCommandsSummary;
+} {
+  const client = globalRef.__sdlMqttClient;
+  if (
+    client &&
+    isMqttLampReady() &&
+    serverCommandBuffer().isEmpty() &&
+    !globalRef.__sdlMqttFlushing
+  ) {
+    client.publish(TOPIC_CMD, JSON.stringify(command), { qos: 1 });
+    return { queued: false, queue: peekServerCommandSummary() };
+  }
+
+  const queue = enqueueServerCommand(command);
+  setQueuedCommands(queue);
+  if (isMqttLampReady()) {
+    scheduleMqttFlush(MQTT_FLUSH_SETTLE_MS);
+  }
+  return { queued: true, queue };
 }
 
 export function publishCmd(payload: Record<string, string>): boolean {
