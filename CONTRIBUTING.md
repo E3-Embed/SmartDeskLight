@@ -20,7 +20,7 @@
 ใช้รูปแบบ [Conventional Commits](https://www.conventionalcommits.org/) โดยคำนำหน้า (`feat`, `fix`, `docs`, `test`) และ scope เป็นภาษาอังกฤษ ส่วนคำอธิบายเขียนเป็นภาษาไทยได้:
 
 ```
-feat(gateway): เชื่อมต่อ NETPIE ผ่าน MQTTS
+feat(gateway): เชื่อมต่อ EMQX ผ่าน MQTTS
 fix(node): ส่ง ESP-NOW ซ้ำเมื่อรอ ACK ไม่ทัน
 docs: เพิ่มผังการเดินสายรางไฟเซอร์โว
 test: บันทึกอัตราการส่งแพ็กเก็ตสำเร็จตลอด 1 ชั่วโมง
@@ -37,7 +37,7 @@ scope ที่ใช้ได้: `node`, `gateway`, `common`, `dashboard`, `do
 
 ## ข้อมูลลับ
 
-ห้าม commit รหัส Wi-Fi, token ของ NETPIE, API key หรือ URL ของ webhook เด็ดขาด ให้ใส่ไว้ใน `firmware/gateway/include/secrets.h` (git ไม่ติดตามไฟล์นี้) และอัปเดต `secrets.example.h` ด้วยค่าตัวอย่างเสมอ หากเผลอ commit ข้อมูลลับไปแล้ว ให้เปลี่ยนคีย์นั้นทันที — การลบ commit อย่างเดียวไม่พอ
+ห้าม commit รหัส Wi-Fi, username/password ของ MQTT (EMQX), คีย์ OpenRouter, `DATABASE_URL` หรือ URL ของ webhook เด็ดขาด ฝั่งเฟิร์มแวร์ให้ใส่ไว้ใน `firmware/gateway/include/secrets.h` (git ไม่ติดตามไฟล์นี้) และอัปเดต `secrets.example.h` ด้วยค่าตัวอย่างเสมอ ฝั่งแดชบอร์ดใส่ใน `dashboard/.env.local` และอัปเดต `.env.example` หากเผลอ commit ข้อมูลลับไปแล้ว ให้เปลี่ยนคีย์นั้นทันที — การลบ commit อย่างเดียวไม่พอ
 
 ## ผู้รับผิดชอบ
 
@@ -45,6 +45,6 @@ scope ที่ใช้ได้: `node`, `gateway`, `common`, `dashboard`, `do
 |---|---|
 | รูปแบบข้อความ การรวมระบบ และ AI | รชาทัช บุญพัฒน์ |
 | `firmware/sensor_node`, ไดรเวอร์ BH1750 | ฐากูร นันตสุวรรณ |
-| `firmware/gateway`, NETPIE, ไดรเวอร์ INA219 | นรินธร ยางงาม |
+| `firmware/gateway`, EMQX / PostgreSQL, ไดรเวอร์ INA219 | นรินธร ยางงาม |
 | `dashboard/`, การแจ้งเตือนผ่าน Discord | ปุณยวีร์ พัฒนประดิษฐ์ |
 | `tests/`, ไทม์ไลน์, กลไกฟิลเตอร์ | กษิดิศ ประจงการ |

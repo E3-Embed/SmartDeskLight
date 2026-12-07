@@ -54,7 +54,7 @@ topic ของข้อมูลใช้รูปแบบเดียวก�
 | `@msg/sdl/gw/status` | เกตเวย์ → คลาวด์ | `"online"` / `"offline"` แบบ **retained** — ตัวเกตเวย์ประกาศ `online` ตอนเชื่อมต่อ และ broker ประกาศ `offline` แทนผ่าน MQTT Last Will เมื่อขาดการเชื่อมต่อเกิน keepalive (30 วินาที) |
 | `@msg/sdl/sensor/status` | เกตเวย์ → คลาวด์ | presence ของโหนดแบบ **retained**: `{"ts":…,"N1":"online","N2":"offline"}` — เกตเวย์เขียนแทนโหนดเพราะโหนดไม่มี MQTT session ของตัวเอง |
 
-topic ทั้งหมดเป็น topic MQTT ธรรมดาบน EMQX ของเรา (`@` นำหน้าได้ตามสเปก) จึงไม่ต้องประกาศ alias แบบ NETPIE; เฟิร์มแวร์ publish ด้วย QoS 0 และ retain เฉพาะ `@msg/sdl/gw/status` กับ `@msg/sdl/sensor/status`
+topic ทั้งหมดเป็น topic MQTT ธรรมดาบน EMQX ของเรา (`@` นำหน้าได้ตามสเปก) จึงไม่ต้องประกาศ alias ใดๆ เฟิร์มแวร์ publish ด้วย QoS 0 และ retain เฉพาะ `@msg/sdl/gw/status` กับ `@msg/sdl/sensor/status`
 
 `@msg/sdl/gw/status` เป็น retained: แดชบอร์ดที่เพิ่ง subscribe จะได้สถานะล่าสุดทันทีโดยไม่ต้องรอรอบถัดไป จึงใช้แทนการเดาจาก `uptime_s` ใน `@msg/sdl/gw/telemetry` ได้
 
@@ -164,7 +164,7 @@ Dashboard ส่งคำสั่งทดสอบด้วย QoS 0 แบบ
 
 ## เกตเวย์ ↔ AI · HTTPS (OpenAI-compatible `/chat/completions`)
 
-เกตเวย์ส่งคำขอไปยัง endpoint แบบ OpenAI Chat Completions (ค่าเริ่มต้นคือ OpenRouter: `https://openrouter.ai/api/v1/chat/completions` โมเดล `deepseek/deepseek-v4.1-flash-1017` โดยใช้ `OPENROUTER_API_KEY` หรือระบุ `LLM_API_URL` คู่กับ `LLM_API_KEY` / `LLM_MODEL` ใน `secrets.h` เพื่อใช้ผู้ให้บริการอื่นอย่าง OpenAI, Groq, Gemini หรือเซิร์ฟเวอร์ `http://` ใน LAN อย่าง Ollama/vLLM):
+เกตเวย์ส่งคำขอไปยัง endpoint แบบ OpenAI Chat Completions ระบบใช้ OpenRouter: endpoint `cfg::kAiEndpoint` = `https://openrouter.ai/api/v1/chat/completions` และโมเดล `cfg::kAiModel` ใน [`config.h`](../firmware/gateway/src/config.h) (ตอนนี้คือ `deepseek/deepseek-v4.1-flash-1017`) โดยใส่คีย์ใน `OPENROUTER_API_KEY` ของ `secrets.h` ถ้าต้องการเปลี่ยนไปใช้ endpoint แบบ OpenAI-compatible อื่น ให้ตั้ง `LLM_API_URL` คู่กับ `LLM_API_KEY` / `LLM_MODEL`:
 
 ```json
 // request (POST /chat/completions)
