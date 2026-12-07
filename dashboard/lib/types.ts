@@ -60,6 +60,8 @@ export interface GatewaySnapshot {
   diffuser?: number;
   nd?: number;
   warm?: number;
+  filter_ready?: number;
+  filter_manual?: number;
   pwm?: number;
   safe?: number;
   away?: number;
@@ -106,6 +108,8 @@ export interface GatewayTelemetry {
   diffuser?: number;
   nd?: number;
   warm?: number;
+  filter_ready?: number;
+  filter_manual?: number;
   dist_mm?: number;
   dist_ok?: number;
   tof_ok?: number;

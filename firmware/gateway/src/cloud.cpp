@@ -13,6 +13,7 @@
 #include "ai_client.h"
 #include "app.h"
 #include "ca_bundle.h"
+#include "lamp.h"
 #include "ring_buffer.h"
 #include "secrets.h"
 
@@ -40,12 +41,28 @@ uint32_t wifiRetries = 0;    // WiFi.reconnect() calls
 uint32_t mqttFails = 0;      // TLS or MQTT connect attempts that failed
 
 // ---------------------------------------------------------------- dashboard commands
-// Payloads on @msg/sdl/cmd:  {"mode":"coding"}  or  {"feedback":"too_bright"|"too_dim"}
+// Filter test payloads on @msg/sdl/cmd: {"filter":"nd","enabled":true} or {"filter":"auto"}.
 void onMqttMessage(char *topic, byte *payload, unsigned int length) {
   JsonDocument doc;
   if (deserializeJson(doc, reinterpret_cast<const char *>(payload), length)) return;
 
   app::ControlEvent ev{};
+  const char *filter = doc["filter"];
+  if (filter) {
+    if (!strcmp(filter, "auto")) {
+      ev.type = app::EventType::AutoFilters;
+    } else {
+      if (!doc["enabled"].is<bool>()) return;
+      if (!strcmp(filter, "diffuser")) ev.filter = lamp::kDiffuser;
+      else if (!strcmp(filter, "nd")) ev.filter = lamp::kNd;
+      else if (!strcmp(filter, "warm")) ev.filter = lamp::kWarm;
+      else return;
+      ev.type = app::EventType::SetFilter;
+      ev.filterIn = doc["enabled"].as<bool>();
+    }
+    xQueueSend(app::qControl, &ev, 0);
+    return;
+  }
   const char *mode = doc["mode"];
   if (mode && app::modeFromString(mode, ev.mode)) {
     ev.type = app::EventType::SetMode;
@@ -226,6 +243,8 @@ void publishState() {
     d["diffuser"] = s.lamp.filters[0] ? 1 : 0;
     d["nd"] = s.lamp.filters[1] ? 1 : 0;
     d["warm"] = s.lamp.filters[2] ? 1 : 0;
+    d["filter_ready"] = s.lamp.filterReady;
+    d["filter_manual"] = s.lamp.filterManual;
     d["pwm"] = s.lamp.pwm;
     d["safe"] = s.lamp.safe ? 1 : 0;
     d["away"] = s.lamp.away ? 1 : 0;
@@ -302,6 +321,8 @@ void publishGatewayTelemetry() {
     doc["diffuser"] = app::state.lamp.filters[0] ? 1 : 0;
     doc["nd"] = app::state.lamp.filters[1] ? 1 : 0;
     doc["warm"] = app::state.lamp.filters[2] ? 1 : 0;
+    doc["filter_ready"] = app::state.lamp.filterReady;
+    doc["filter_manual"] = app::state.lamp.filterManual;
 
     // Live local sensors on the 2 s topic too: presence and power should not wait for the
     // 10 s state snapshot. The dashboard prefers these when they are newer.

@@ -1,8 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { derive } from "./derive";
+import { FILTERS, filterControlError, parseFilterCommand } from "./filters";
 import type { PublicState, SensorState } from "./types";
 
 const NOW = 1_700_000_000_000;
+
+describe("filter controls", () => {
+  it("keeps the display order separate from the hardware telemetry order", () => {
+    const state = makeState({ gateway: { nd: 1, warm: 0, diffuser: 1, filter_ready: 7, filter_manual: 2 }, gatewayAt: NOW - 500 });
+    const lamp = derive(state, NOW);
+    expect(FILTERS.map(({ name, index, motor }) => [name, lamp.filters[index], motor])).toEqual([
+      ["Glare shield", true, 3],
+      ["Warm filter", false, 2],
+      ["Soft diffuser", true, 1],
+    ]);
+    expect(lamp.filterReady).toBe(7);
+    expect(lamp.filterManual).toBe(2);
+    expect(filterControlError(lamp)).toBeNull();
+    expect(filterControlError(derive({ ...state, gateway: { ...state.gateway, safe: 1 } }, NOW)))
+      .toMatch(/Safety stop/);
+  });
+
+  it("requires an explicit boolean and accepts returning all filters to auto", () => {
+    expect(parseFilterCommand({ filter: "nd", enabled: false })).toEqual({ filter: "nd", enabled: false });
+    expect(parseFilterCommand({ filter: "auto" })).toEqual({ filter: "auto" });
+    expect(parseFilterCommand({ filter: "nd", enabled: "false" })).toBeNull();
+    expect(parseFilterCommand({ filter: "unknown", enabled: true })).toBeNull();
+  });
+});
 
 function sensors(overrides: Partial<SensorState> = {}): SensorState {
   return {

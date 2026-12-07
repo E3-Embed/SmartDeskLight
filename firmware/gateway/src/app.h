@@ -79,6 +79,8 @@ struct LocalSensors {
 
 struct LampState {
   bool filters[3] = {false, false, false};
+  uint8_t filterReady = 0;   // bit per filter in lamp::Filter order
+  uint8_t filterManual = 0;
   uint8_t pwm = 0;
   bool safe = false;  // physical stop button is latched
   bool away = false;
@@ -99,11 +101,13 @@ struct State {
 };
 
 // ---- messages between tasks
-enum class EventType : uint8_t { StopButton, SetMode, Feedback, NewProfile };
+enum class EventType : uint8_t { StopButton, SetMode, Feedback, NewProfile, SetFilter, AutoFilters };
 struct ControlEvent {
   EventType type;
   Mode mode;        // SetMode
   int8_t feedback;  // Feedback: +1 too bright, -1 too dim
+  uint8_t filter;   // SetFilter: lamp::Filter index
+  bool filterIn;
   Profile profile;  // NewProfile
 };
 

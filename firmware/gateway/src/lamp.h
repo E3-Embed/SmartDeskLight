@@ -25,6 +25,9 @@ bool busy();
 void service();
 void printServoStatus();
 void moveServoManually(uint8_t motor, bool center);  // Motor numbers 1–3.
+bool setManualFilter(Filter filter, bool in);
+uint8_t readyFilterMask();
+uint8_t manualFilterMask();
 void resumeAutomatic();
 
 }  // namespace lamp

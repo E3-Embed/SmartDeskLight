@@ -6,6 +6,7 @@ import {
   type QueuedCommandsSummary,
   serverCommandBuffer,
 } from "./command-buffer";
+import { FILTERS, type FilterCommand } from "./filters";
 import {
   applyMessage,
   raiseAlert,
@@ -36,6 +37,7 @@ interface Sim {
   presence: boolean;
   safe: boolean;
   filters: [boolean, boolean, boolean];
+  filterManual: number;
   uptime: number;
   rx: number;
   seq: number;
@@ -106,6 +108,7 @@ function newSim(): Sim {
     presence: true,
     safe: false,
     filters: profile.filters,
+    filterManual: 0,
     uptime: 4160,
     rx: 40218,
     seq: 40304,
@@ -153,6 +156,8 @@ function statePayload(sim: Sim) {
     diffuser: sim.filters[0] ? 1 : 0,
     nd: sim.filters[1] ? 1 : 0,
     warm: sim.filters[2] ? 1 : 0,
+    filter_ready: 0b111,
+    filter_manual: sim.filterManual,
     pwm: Math.round(sim.pwm),
     safe: sim.safe ? 1 : 0,
     mode: sim.mode,
@@ -414,6 +419,8 @@ export function setMockScenario(next: MockScenario): void {
   }
   if (next === "fault") {
     sim.alertsSent.delete("fault");
+    sim.filterManual = 0;
+    sim.filters = [false, false, false];
   }
   if (next === "safe") {
     sim.alertsSent.delete("safe");
@@ -421,6 +428,7 @@ export function setMockScenario(next: MockScenario): void {
     sim.presence = true;
     sim.pwm = 128;
     sim.filters = [false, false, false];
+    sim.filterManual = 0;
   }
   if (next === "away") {
     sim.presence = false;
@@ -434,6 +442,7 @@ export function setMockScenario(next: MockScenario): void {
     sim.safe = false;
     sim.presence = true;
     sim.pwm = 0;
+    sim.filterManual = 0;
     const profile = ruleProfile(sim.mode, new Date().getHours());
     sim.targetLux = profile.targetLux;
     sim.targetCct = profile.targetCct;
@@ -455,6 +464,7 @@ export function setMockScenario(next: MockScenario): void {
     sim.targetLux = profile.targetLux;
     sim.targetCct = profile.targetCct;
     sim.filters = profile.filters;
+    sim.filterManual = 0;
     sim.alertsSent.clear();
     sim.lux = Math.max(40, sim.lux);
   }
@@ -500,6 +510,9 @@ export function mockCommand(command: { mode?: Mode; feedback?: "too_bright" | "t
     sim.mode = command.mode;
     sim.targetLux = profile.targetLux;
     sim.targetCct = profile.targetCct;
+    for (const { index } of FILTERS) {
+      if (sim.filterManual & (1 << index)) profile.filters[index] = sim.filters[index];
+    }
     sim.filters = profile.filters;
   }
 
@@ -511,6 +524,24 @@ export function mockCommand(command: { mode?: Mode; feedback?: "too_bright" | "t
   }
 
   sim.dirty = true;
+  publishState(sim);
+  publishGateway(sim);
+  return true;
+}
+
+export function mockFilterCommand(command: FilterCommand): boolean {
+  const sim = globalRef.__sdlMockSim;
+  if (!sim || sim.safe || sim.scenario === "offline" || sim.scenario === "fault") return false;
+
+  if (command.filter === "auto") {
+    sim.filterManual = 0;
+    sim.filters = ruleProfile(sim.mode, new Date().getHours()).filters;
+  } else {
+    const filter = FILTERS.find(({ key }) => key === command.filter);
+    if (!filter) return false;
+    sim.filterManual |= 1 << filter.index;
+    sim.filters[filter.index] = command.enabled;
+  }
   publishState(sim);
   publishGateway(sim);
   return true;

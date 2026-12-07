@@ -237,6 +237,31 @@ void resumeAutomatic() {
   for (auto &axis : axes) axis.manual = false;
 }
 
+uint8_t readyFilterMask() {
+  uint8_t mask = 0;
+  for (int i = 0; i < 3; i++) {
+    if (axes[i].ready && axes[i].pulseKnown && !axes[i].startingUp) mask |= 1U << i;
+  }
+  return mask;
+}
+
+uint8_t manualFilterMask() {
+  uint8_t mask = 0;
+  for (int i = 0; i < 3; i++) {
+    if (axes[i].manual) mask |= 1U << i;
+  }
+  return mask;
+}
+
+bool setManualFilter(Filter filter, bool in) {
+  if ((readyFilterMask() & (1U << filter)) == 0) return false;
+  auto &axis = axes[filter];
+  axis.manual = true;
+  axis.returnToCenter = false;
+  setTarget(filter, in ? cfg::kServoInUs : cfg::kServoOutUs, in, millis());
+  return true;
+}
+
 void printServoStatus() {
   for (unsigned motor = 0; motor < 3; motor++) {
     const Filter i = kMotorOrder[motor];

@@ -75,6 +75,8 @@ export interface Derived {
   rssi: number | null;
   reset: string | null;
   filters: [boolean, boolean, boolean];
+  filterReady: number | null;
+  filterManual: number;
   lastSeenAt: number | null;
 }
 
@@ -229,6 +231,8 @@ export function derive(state: PublicState, now = Date.now()): Derived {
       control.nd === 1,
       control.warm === 1,
     ],
+    filterReady: typeof control.filter_ready === "number" ? control.filter_ready : null,
+    filterManual: typeof control.filter_manual === "number" ? control.filter_manual : 0,
     lastSeenAt: Math.max(lastGatewayAt, state.sensors.telemetryAt ?? 0) || null,
   };
 }

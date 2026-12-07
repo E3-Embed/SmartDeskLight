@@ -216,6 +216,20 @@ void handleEvent(const app::ControlEvent &ev) {
                     baseProfile.fromAi ? "AI" : "rules");
       break;
     }
+    case app::EventType::SetFilter: {
+      {
+        app::StateLock lock;
+        if (app::state.lamp.safe) break;
+      }
+      if (!snapshot().nodeFresh) break;
+      if (!lamp::setManualFilter(static_cast<lamp::Filter>(ev.filter), ev.filterIn)) {
+        app::raiseAlert("Filter unavailable: wait for startup or center the motor in Serial first");
+      }
+      break;
+    }
+    case app::EventType::AutoFilters:
+      lamp::resumeAutomatic();
+      break;
   }
 }
 
@@ -260,6 +274,8 @@ void task(void *) {
       app::StateLock lock;
       auto &l = app::state.lamp;
       for (int i = 0; i < 3; i++) l.filters[i] = lamp::filters()[i];
+      l.filterReady = lamp::readyFilterMask();
+      l.filterManual = lamp::manualFilterMask();
       l.pwm = lamp::pwm();
       safe = l.safe;
       l.away = !safe && r.nodeFresh && !r.someoneThere;
