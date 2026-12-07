@@ -10,6 +10,8 @@
 #include "../../firmware/sensor_node/src/sensors.cpp"
 #include "../../firmware/sensor_node/src/main.cpp"
 uint32_t fakeTime = 0;
+int fakePirLevel = 0;
+int fakeInputPin = -1;
 uint8_t fakeChannel = 1;
 SerialMock Serial;
 EspMock ESP;
@@ -27,7 +29,9 @@ static int sendCount = 0, ackOnAttempt = 0, ackKind = 0;
 static bool discovery = false;
 static std::vector<uint8_t> firstPacket;
 static SdlTelemetry lastTelemetry{};
+static SdlSysStatus lastHeartbeat{};
 static int telemetryCount = 0;
+static int heartbeatCount = 0;
 
 static void deliverAck(const uint8_t *mac, const SdlAck &ack, int length = sizeof(SdlAck)) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -46,6 +50,9 @@ int esp_now_send(const uint8_t *, const uint8_t *bytes, size_t length) {
   if (length == sizeof(SdlTelemetry)) {
     memcpy(&lastTelemetry, bytes, length);
     ++telemetryCount;
+  } else if (length == sizeof(SdlSysStatus)) {
+    memcpy(&lastHeartbeat, bytes, length);
+    ++heartbeatCount;
   }
   if ((discovery && fakeChannel == 6) || (!discovery && sendCount == ackOnAttempt)) {
     SdlAck ack{SDL_PROTO_VERSION, SDL_MSG_ACK, nodecfg::kNodeId, seq};
@@ -148,6 +155,37 @@ int main() {
   assert(std::fabs(lastTelemetry.lux - 1000.0f) < 0.01f && lastTelemetry.cct == 0);
   fakeTime += 1000; Wire.bhMissing = true; gLastHeartbeatMs = fakeTime;
   loop(); assert(telemetryCount == 1);  // failed lux must never transmit fake darkness
+
+  // A confirmed PIR signal rides the health heartbeat even when I2C readings are missing.
+  const uint32_t pirStart = 0xFFFFFFF0u;
+  fakeTime = pirStart;
+  sensors::begin();
+  assert(fakeInputPin == nodecfg::kPinPir);
+  fakePirLevel = HIGH;
+  fakeTime = pirStart + nodecfg::kPirWarmupMs - 1;
+  assert(!sensors::readPir());
+  ++fakeTime;
+  assert(!sensors::readPir());
+  fakeTime += nodecfg::kPirConfirmMs - 1;
+  assert(!sensors::readPir());
+  fakePirLevel = 0;
+  assert(!sensors::readPir());
+  fakePirLevel = HIGH;
+  assert(!sensors::readPir());
+  fakeTime += nodecfg::kPirConfirmMs;
+  assert(sensors::readPir());
+  fakePirLevel = 0;
+  fakeTime += nodecfg::kPirHoldMs - 10;
+  gAck.atMs = fakeTime;
+  gLastHeartbeatMs = fakeTime - nodecfg::kHeartbeatMs;
+  sendCount = heartbeatCount = 0;
+  loop();
+  assert(heartbeatCount == 1 && lastHeartbeat.pir_present == 1 && telemetryCount == 1);
+  fakeTime += nodecfg::kHeartbeatMs;
+  sendCount = 0;
+  loop();
+  assert(heartbeatCount == 2 && lastHeartbeat.pir_present == 0 && telemetryCount == 1);
+
   puts("PASS: nonblocking sensor drivers, partial sensors, recovery, saturation, rollover,");
-  puts("ACK validation/retry timing, channel discovery, production telemetry loop (Arduino 2/3)");
+  puts("ACK validation/retry timing, channel discovery, telemetry and PIR heartbeat (Arduino 2/3)");
 }

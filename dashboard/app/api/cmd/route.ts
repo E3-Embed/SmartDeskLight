@@ -1,6 +1,9 @@
-import { sendOrBufferMockCmd } from "@/lib/mock";
+import { derive } from "@/lib/derive";
+import { FILTERS, filterControlError, parseFilterCommand } from "@/lib/filters";
+import { mockFilterCommand, sendOrBufferMockCmd } from "@/lib/mock";
 import { ensureSource, sourceKind } from "@/lib/source";
-import { sendOrBufferMqttCmd } from "@/lib/source/mqtt";
+import { publishFilterCmd, sendOrBufferMqttCmd } from "@/lib/source/mqtt";
+import { snapshot } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +36,28 @@ export async function POST(request: Request) {
   }
 
   const record = body as Record<string, unknown>;
+  if ("filter" in record) {
+    const command = parseFilterCommand(record);
+    if (!command) {
+      return Response.json({ ok: false, error: "Invalid filter command" }, { status: 400 });
+    }
+    const state = derive(snapshot());
+    const blocked = filterControlError(state);
+    if (blocked) return Response.json({ ok: false, error: blocked }, { status: 409 });
+
+    const filter = FILTERS.find(({ key }) => key === command.filter);
+    if (filter && ((state.filterReady ?? 0) & (1 << filter.index)) === 0) {
+      return Response.json(
+        { ok: false, error: `Wait for startup or center the motor with ${filter.motor}c in Serial` },
+        { status: 409 },
+      );
+    }
+    const simulated = sourceKind() === "mock";
+    const sent = simulated ? mockFilterCommand(command) : await publishFilterCmd(command);
+    if (!sent) return Response.json({ ok: false, error: "Lamp unavailable" }, { status: 503 });
+    return Response.json({ ok: true, simulated, command });
+  }
+
   const mode = typeof record.mode === "string" ? record.mode : undefined;
   const feedback = typeof record.feedback === "string" ? record.feedback : undefined;
 

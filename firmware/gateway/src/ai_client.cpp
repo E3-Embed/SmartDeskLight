@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include <math.h>
 
 #include "ca_bundle.h"
 #include "secrets.h"
@@ -15,8 +16,10 @@ const char *kPrompt =
     "that can each be in or out of the light path: diffuser (less glare), ND (dimmer), "
     "warm/CTO (less blue light). The gateway fine-tunes brightness with PWM to reach your "
     "target lux. Recommend the lighting for the situation below. Keep target_lux between 200 "
-    "and 750 and target_cct between 2700 and 6500. Respect the user's feedback history "
-    "(+1 = said too bright, -1 = said too dim, newest first). Reply with JSON only: "
+    "and 750 and target_cct between 2700 and 6500. Keep target_lux independent of user feedback "
+    "because the gateway applies the stored brightness preference. Use feedback only for filters "
+    "(+1 = said too bright, -1 = said too dim, newest first). The gateway schedules the "
+    "warm filter from 20:00 to 06:00. Reply with JSON only: "
     "{\"target_lux\": int, \"target_cct\": int, \"filters\": [diffuser, nd, warm] as 0 or 1, "
     "\"reason\": short string}.\nSituation: ";
 
@@ -40,8 +43,10 @@ String buildSituation(const Context &c) {
 
 }  // namespace
 
+bool enabled() { return LLM_API_KEY[0] != '\0'; }
+
 bool requestProfile(const Context &ctx, app::Profile &out) {
-  if (strlen(LLM_API_KEY) == 0) return false;
+  if (!enabled()) return false;
 
   WiFiClientSecure tls;
 #if defined(ALLOW_INSECURE_TLS)
@@ -94,9 +99,15 @@ bool requestProfile(const Context &ctx, app::Profile &out) {
   if (!ans["target_lux"].is<float>() || !ans["filters"].is<JsonArray>()) return false;
 
   out.targetLux = ans["target_lux"].as<float>();
+  if (!isfinite(out.targetLux)) return false;
   out.targetCct = ans["target_cct"] | 4000;
   JsonArray f = ans["filters"];
-  for (int i = 0; i < 3; i++) out.filters[i] = (f[i] | 0) != 0;
+  if (f.size() != 3) return false;
+  for (int i = 0; i < 3; i++) {
+    const int filter = f[i] | -1;
+    if (filter != 0 && filter != 1) return false;
+    out.filters[i] = filter == 1;
+  }
   out.fromAi = true;
   Serial.printf("[ai] %u ms -> %.0f lux, %u K, filters %d%d%d, %s\n",
                 static_cast<unsigned>(millis() - t0), out.targetLux, out.targetCct, out.filters[0], out.filters[1], out.filters[2],

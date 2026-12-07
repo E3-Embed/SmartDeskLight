@@ -28,11 +28,11 @@ flowchart TB
     direction TB
 
     subgraph NODE["โหนดเซนเซอร์ · ESP32 A"]
-      S["BH1750 + TCS34725<br/>ความสว่าง · อุณหภูมิสี"]
+      S["BH1750 · TCS34725 · PIR<br/>ความสว่าง · อุณหภูมิสี · การเคลื่อนไหว"]
     end
 
     subgraph GW["เกตเวย์ · ESP32 B · FreeRTOS"]
-      G1["VL53L0X · PIR · INA219"]
+      G1["VL53L0X · INA219"]
       G2["ลูปควบคุม"]
       G3["งานคลาวด์<br/>บัฟเฟอร์ออฟไลน์"]
     end
@@ -101,6 +101,10 @@ sequenceDiagram
     G-->>N: ACK { seq }
     opt ไม่ได้รับ ACK ภายใน 100 ms
       N->>G: ส่งซ้ำ (สูงสุด 3 ครั้ง)
+    end
+    opt ครบรอบ heartbeat 2 วินาที
+      N->>G: Heartbeat { seq, pir_present, ... }
+      G-->>N: ACK { seq }
     end
     G->>P: MQTTS publish (telemetry + state)
   end

@@ -1,6 +1,7 @@
 "use client";
 
 import type { Derived } from "@/lib/derive";
+import { FILTERS } from "@/lib/filters";
 import {
   clamp,
   formatAgo,
@@ -11,6 +12,7 @@ import {
   formatWatts,
 } from "@/lib/format";
 import type { PublicState, Sample } from "@/lib/types";
+import { FilterControls } from "./filter-controls";
 import {
   Dot,
   IconAlert,
@@ -20,12 +22,6 @@ import {
   IconUser,
   StateChip,
 } from "./ui";
-
-const FILTERS = [
-  { key: "diffuser", th: "กระจายแสง", en: "Diffuser" },
-  { key: "nd", th: "ลดแสง", en: "ND" },
-  { key: "warm", th: "อุ่นสี", en: "Warm" },
-] as const;
 
 const PRESENCE_SOURCE_LABEL: Record<NonNullable<Derived["presenceSource"]>, string> = {
   pir: "PIR",
@@ -233,8 +229,8 @@ export function LampStrip({
           </div>
         </div>
         <div className="col-span-2 flex items-center gap-1.5">
-          {FILTERS.map((filter, index) => {
-            const active = derived.filters[index];
+          {FILTERS.map((filter) => {
+            const active = derived.filters[filter.index];
             return (
               <span
                 key={filter.key}
@@ -243,7 +239,7 @@ export function LampStrip({
                 }`}
               >
                 <Dot tone={active ? "warn" : "idle"} />
-                {filter.en}
+                {filter.name}
               </span>
             );
           })}
@@ -423,35 +419,7 @@ export function LampCard({
           </span>
         </div>
 
-        <div>
-          <div className="flex items-center justify-between">
-            <span className="label">ฟิลเตอร์</span>
-            <span className="text-[10px] text-muted">Filter path</span>
-          </div>
-          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-            {FILTERS.map((filter, index) => {
-              const active = derived.filters[index];
-              return (
-                <div
-                  key={filter.key}
-                  className={`rounded-[9px] border px-2 py-1.5 transition-colors ${
-                    active ? "border-amber/50 bg-amber-soft" : "border-line bg-surface-2/50"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Dot tone={active ? "warn" : "idle"} />
-                    <span
-                      className={`text-[12px] font-medium ${active ? "text-amber-deep" : "text-muted"}`}
-                    >
-                      {filter.en}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[10px] text-muted">{filter.th}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <FilterControls derived={derived} />
 
         <div className="flex items-center gap-2.5 rounded-[9px] border border-line bg-surface-2/50 px-2.5 py-1.5">
           <span

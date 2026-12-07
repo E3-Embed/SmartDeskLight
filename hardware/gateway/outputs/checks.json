@@ -1,0 +1,13 @@
+{
+  "erc": [],
+  "drc": [],
+  "checked": {
+    "components": 18,
+    "platedHoles": 61,
+    "routedTraces": 42
+  },
+  "negativeTests": {
+    "reversedC1": "caught",
+    "shorted12VToGround": "caught"
+  }
+}

@@ -10,14 +10,17 @@
 <g filter="url(#sh)"><rect x="64" y="165" width="352" height="205" rx="14" fill="#FFFFFF" stroke="#2F6FEB" stroke-width="1.6"/></g>
 <path d="M64 179 a14 14 0 0 1 14 -14 h324 a14 14 0 0 1 14 14 v30 h-352 z" fill="#2F6FEB"/>
 <text x="82" y="194" font-size="16" font-weight="700" fill="#FFFFFF">โหนดเซนเซอร์ 1 · ESP32 A</text>
-<rect x="84" y="225" width="150" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
-<text x="159" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">BH1750</text>
-<text x="159" y="270" text-anchor="middle" font-size="12" fill="#475569">ความสว่างแวดล้อม (lux)</text>
-<rect x="246" y="225" width="150" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
-<text x="321" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">TCS34725</text>
-<text x="321" y="270" text-anchor="middle" font-size="12" fill="#475569">RGB · อุณหภูมิสี</text>
+<rect x="84" y="225" width="96" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
+<text x="132" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">BH1750</text>
+<text x="132" y="270" text-anchor="middle" font-size="12" fill="#475569">ความสว่าง (lux)</text>
+<rect x="192" y="225" width="96" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
+<text x="240" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">TCS34725</text>
+<text x="240" y="270" text-anchor="middle" font-size="12" fill="#475569">อุณหภูมิสี</text>
+<rect x="300" y="225" width="96" height="60" rx="10" fill="#EEF4FF" stroke="#BFD3FB" stroke-width="1.2"/>
+<text x="348" y="252" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">PIR</text>
+<text x="348" y="270" text-anchor="middle" font-size="12" fill="#475569">การเคลื่อนไหว</text>
 <text x="84" y="312" font-size="13" fill="#334155" font-weight="600" text-anchor="start">ไดรเวอร์ I²C ระดับรีจิสเตอร์ที่เขียนเอง (E8)</text>
-<text x="84" y="334" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">แพ็กเก็ต: node_id · seq · ts · lux · RGBC · CCT</text>
+<text x="84" y="334" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">ส่ง lux · RGBC · CCT และสถานะ PIR ใน heartbeat</text>
 <text x="84" y="354" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">ส่งซ้ำสูงสุด 3 ครั้ง หากไม่ได้ ACK ภายใน 100 ms</text>
 <g filter="url(#sh)"><rect x="64" y="395" width="352" height="120" rx="14" fill="#FFFFFF" stroke="#2F6FEB" stroke-width="1.6" stroke-dasharray="7 5"/></g>
 <path d="M64 409 a14 14 0 0 1 14 -14 h324 a14 14 0 0 1 14 14 v30 h-352 z" fill="#DCE7FD"/>
@@ -33,15 +36,12 @@
 <path d="M504 179 a14 14 0 0 1 14 -14 h484 a14 14 0 0 1 14 14 v30 h-512 z" fill="#D97706"/>
 <text x="522" y="194" font-size="16" font-weight="700" fill="#FFFFFF">เกตเวย์ · ESP32 B · FreeRTOS</text>
 <text x="526" y="237" font-size="11.5" fill="#B45309" font-weight="700" text-anchor="start">เซนเซอร์บนเกตเวย์</text>
-<rect x="526" y="247" width="150" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
-<text x="601" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">VL53L0X</text>
-<text x="601" y="291" text-anchor="middle" font-size="12" fill="#475569">ระยะถึงผู้ใช้</text>
-<rect x="688" y="247" width="150" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
-<text x="763" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">PIR</text>
-<text x="763" y="291" text-anchor="middle" font-size="12" fill="#475569">มีคนอยู่ที่โต๊ะ</text>
-<rect x="850" y="247" width="144" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
-<text x="922" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">INA219</text>
-<text x="922" y="291" text-anchor="middle" font-size="12" fill="#475569">V · I · P ของโคม</text>
+<rect x="526" y="247" width="228" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
+<text x="640" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">VL53L0X</text>
+<text x="640" y="291" text-anchor="middle" font-size="12" fill="#475569">ระยะถึงผู้ใช้</text>
+<rect x="766" y="247" width="228" height="58" rx="10" fill="#FFF7EB" stroke="#F5D199" stroke-width="1.2"/>
+<text x="880" y="273" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">INA219</text>
+<text x="880" y="291" text-anchor="middle" font-size="12" fill="#475569">V · I · P ของโคม</text>
 <text x="526" y="336" font-size="11.5" fill="#B45309" font-weight="700" text-anchor="start">งาน · PRIORITY (E1)</text>
 <rect x="526" y="346" width="228" height="40" rx="10" fill="#FDECD3" stroke="#F5C27A" stroke-width="1.2"/>
 <text x="640" y="371" text-anchor="middle" font-size="13.5" font-weight="600" fill="#7C2D12">ControlTask · P4</text>
@@ -64,14 +64,14 @@
 <text x="522" y="669" font-size="16" font-weight="700" fill="#FFFFFF">โมดูลโคมไฟ · ส่วนขับเคลื่อน</text>
 <rect x="526" y="700" width="150" height="60" rx="10" fill="#FEF2F2" stroke="#F8B4B4" stroke-width="1.2"/>
 <text x="601" y="727" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Diffuser</text>
-<text x="601" y="745" text-anchor="middle" font-size="12" fill="#475569">Servo 1 · ลดแสงจ้า</text>
+<text x="601" y="745" text-anchor="middle" font-size="12" fill="#475569">Motor 1 · GPIO16</text>
 <rect x="688" y="700" width="150" height="60" rx="10" fill="#FEF2F2" stroke="#F8B4B4" stroke-width="1.2"/>
 <text x="763" y="727" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">ฟิล์ม ND</text>
-<text x="763" y="745" text-anchor="middle" font-size="12" fill="#475569">Servo 2 · หรี่แสง</text>
+<text x="763" y="745" text-anchor="middle" font-size="12" fill="#475569">Motor 3 · GPIO18</text>
 <rect x="850" y="700" width="144" height="60" rx="10" fill="#FEF2F2" stroke="#F8B4B4" stroke-width="1.2"/>
 <text x="922" y="727" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Warm / CTO</text>
-<text x="922" y="745" text-anchor="middle" font-size="12" fill="#475569">Servo 3 · ลดแสงสีฟ้า</text>
-<text x="526" y="790" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">LED แรงดันต่ำ + ไดรเวอร์ (ปรับละเอียดด้วย PWM) · ตัวหยุดเชิงกล</text>
+<text x="922" y="745" text-anchor="middle" font-size="12" fill="#475569">Motor 2 · GPIO17</text>
+<text x="526" y="790" font-size="12.5" fill="#64748B" font-weight="400" text-anchor="start">LED 12 V · CM070 HIGH/PWM ที่ GPIO15 · ตัวหยุดเชิงกล</text>
 <g filter="url(#sh)"><rect x="1104" y="165" width="432" height="240" rx="14" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.6"/></g>
 <path d="M1104 179 a14 14 0 0 1 14 -14 h404 a14 14 0 0 1 14 14 v30 h-432 z" fill="#16A34A"/>
 <text x="1122" y="194" font-size="16" font-weight="700" fill="#FFFFFF">NETPIE2020 · แพลตฟอร์ม IoT</text>

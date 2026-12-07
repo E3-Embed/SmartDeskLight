@@ -3,7 +3,7 @@
 // FreeRTOS tasks (E1), highest priority first:
 //   ControlTask   P4  core 1  safety + closed-loop control of filters and LED      control.cpp
 //   EspNowRxTask  P3  core 1  drain ESP-NOW packets, de-duplicate, node table      espnow_link.cpp
-//   SensorTask    P2  core 1  VL53L0X, PIR, INA219 (own driver, E8)              sensors.cpp
+//   SensorTask    P2  core 1  VL53L0X, remote PIR, INA219 (own driver, E8)       sensors.cpp
 //   CloudTask     P1  core 0  MQTTS (E5), store-and-forward (E4), AI, alerts       cloud.cpp
 //   StatusLedTask P1  core 1  on-board WS2812 link/safety indication            status_led.cpp
 // The stop button is an interrupt (E2): the ISR only posts an event to ControlTask.
@@ -39,6 +39,10 @@ void IRAM_ATTR onStopButton() {
 }  // namespace
 
 void setup() {
+  for (int pin : cfg::kPinServo) {
+    digitalWrite(pin, LOW);
+    pinMode(pin, OUTPUT);
+  }
   Serial.begin(115200);
   delay(200);
   Serial.println("\nSmartDeskLight gateway starting");
@@ -50,7 +54,7 @@ void setup() {
   // NTP wait (cyan), which are the two minutes-long phases you otherwise stare at blind.
   xTaskCreatePinnedToCore(status_led::task, "led", 3072, nullptr, 1, nullptr, 1);
 
-  lamp::begin();     // filters out, LED off: known state before anything else runs
+  lamp::begin();     // keep PWM idle until ControlTask can handle STOP and resume saved positions
   sensors::begin();
 
   // Wi-Fi first: ESP-NOW then runs on the access point's channel.

@@ -6,8 +6,16 @@
 #include <string>
 #include <string.h>
 extern uint32_t fakeTime;
+extern int fakePirLevel;
+extern int fakeInputPin;
+constexpr int HIGH = 1;
+constexpr int INPUT_PULLDOWN = 2;
 inline uint32_t millis() { return fakeTime; }
 inline void delay(uint32_t ms) { fakeTime += ms; }
+inline void pinMode(int pin, int mode) {
+  if (mode == INPUT_PULLDOWN) fakeInputPin = pin;
+}
+inline int digitalRead(int pin) { return pin == fakeInputPin ? fakePirLevel : 0; }
 using portMUX_TYPE = int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 inline void portENTER_CRITICAL(portMUX_TYPE *) {}
