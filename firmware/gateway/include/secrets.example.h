@@ -14,18 +14,20 @@
 #define NETPIE_SECRET    "device-password"
 
 // ---- AI (OpenRouter by default, or any OpenAI-compatible /chat/completions provider)
-// Put your OpenRouter key ("sk-or-v1-...") in LLM_API_KEY; leave "" (with https://) to use rules only.
-// Optional overrides (leave "" to use cfg::kAiEndpoint / cfg::kAiModel in src/config.h):
-//   Default OpenRouter: LLM_API_URL "https://openrouter.ai/api/v1/chat/completions", LLM_MODEL "deepseek/deepseek-v4.1-flash-1017"
-//   Other OpenRouter:   LLM_MODEL "openai/gpt-4o-mini" | "openrouter/auto" | "google/gemini-2.5-flash-lite"
-//   OpenAI:             LLM_API_URL "https://api.openai.com/v1",             LLM_MODEL "gpt-4o-mini"
-//   Groq:               LLM_API_URL "https://api.groq.com/openai/v1",        LLM_MODEL "llama-3.3-70b-versatile"
-//   Gemini OpenAI:      LLM_API_URL "https://generativelanguage.googleapis.com/v1beta/openai", LLM_MODEL "gemini-2.5-flash-lite"
-//   Local LAN (Ollama): LLM_API_URL "http://192.168.1.50:11434/v1",          LLM_MODEL "llama3.2", LLM_API_KEY ""
-#define LLM_API_KEY      ""
-#define LLM_API_URL      ""
-#define LLM_MODEL        ""
-#define DISCORD_WEBHOOK  ""
+// For OpenRouter (default endpoint in src/config.h): put your key ("sk-or-v1-...") in
+// OPENROUTER_API_KEY. Leave "" (with LLM_API_URL "") to use rules only.
+// For another OpenAI-compatible provider: set BOTH LLM_API_URL and LLM_API_KEY (a legacy
+// Gemini LLM_API_KEY without LLM_API_URL is never sent to OpenRouter):
+//   Other OpenRouter:   OPENROUTER_API_KEY "sk-or-v1-...", LLM_MODEL "openai/gpt-4o-mini" | "openrouter/auto"
+//   OpenAI:             LLM_API_URL "https://api.openai.com/v1",             LLM_MODEL "gpt-4o-mini",         LLM_API_KEY "sk-..."
+//   Groq:               LLM_API_URL "https://api.groq.com/openai/v1",        LLM_MODEL "llama-3.3-70b-versatile", LLM_API_KEY "gsk_..."
+//   Gemini OpenAI:      LLM_API_URL "https://generativelanguage.googleapis.com/v1beta/openai", LLM_MODEL "gemini-2.5-flash-lite", LLM_API_KEY "AIza..."
+//   Local LAN (Ollama): LLM_API_URL "http://192.168.1.50:11434/v1",          LLM_MODEL "llama3.2",            LLM_API_KEY ""
+#define OPENROUTER_API_KEY ""
+#define LLM_API_KEY        ""
+#define LLM_API_URL        ""
+#define LLM_MODEL          ""
+#define DISCORD_WEBHOOK    ""
 
 // ---- TLS verification (E5)
 // EMQX (8883), public LLM HTTPS endpoints and Discord all present publicly-trusted

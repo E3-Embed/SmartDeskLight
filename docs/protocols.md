@@ -164,7 +164,7 @@ Dashboard ส่งคำสั่งทดสอบด้วย QoS 0 แบบ
 
 ## เกตเวย์ ↔ AI · HTTPS (OpenAI-compatible `/chat/completions`)
 
-เกตเวย์ส่งคำขอไปยัง endpoint แบบ OpenAI Chat Completions (ค่าเริ่มต้นคือ OpenRouter: `https://openrouter.ai/api/v1/chat/completions` โมเดล `deepseek/deepseek-v4.1-flash-1017` และตั้งค่า override ใน `LLM_API_URL` / `LLM_MODEL` / `LLM_API_KEY` ใน `secrets.h` เพื่อใช้โมเดลอื่นบน OpenRouter หรือผู้ให้บริการอื่นอย่าง OpenAI, Groq, Gemini หรือเซิร์ฟเวอร์ `http://` ใน LAN อย่าง Ollama/vLLM):
+เกตเวย์ส่งคำขอไปยัง endpoint แบบ OpenAI Chat Completions (ค่าเริ่มต้นคือ OpenRouter: `https://openrouter.ai/api/v1/chat/completions` โมเดล `deepseek/deepseek-v4.1-flash-1017` โดยใช้ `OPENROUTER_API_KEY` หรือระบุ `LLM_API_URL` คู่กับ `LLM_API_KEY` / `LLM_MODEL` ใน `secrets.h` เพื่อใช้ผู้ให้บริการอื่นอย่าง OpenAI, Groq, Gemini หรือเซิร์ฟเวอร์ `http://` ใน LAN อย่าง Ollama/vLLM):
 
 ```json
 // request (POST /chat/completions)

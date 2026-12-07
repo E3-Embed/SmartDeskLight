@@ -7,6 +7,30 @@ export type AiCommand =
   | { ai: "off" }
   | { feedback: "reset" };
 
+export interface PendingAiCommand {
+  command: AiCommand;
+  beforeUpdatedAt: number | null;
+  beforeSuggestions: number;
+}
+
+export function isAiCommandConfirmed(pending: PendingAiCommand, derived: Derived): boolean {
+  const { command } = pending;
+  if ("feedback" in command) {
+    return derived.prefPct === 0;
+  }
+  if (command.ai === "off") {
+    return derived.aiAuto === false;
+  }
+  if (command.ai === "auto") {
+    return derived.aiAuto === true;
+  }
+  return (
+    derived.aiStatus === "thinking" ||
+    derived.aiUpdatedAt !== pending.beforeUpdatedAt ||
+    derived.aiStats.suggestions !== pending.beforeSuggestions
+  );
+}
+
 export function parseAiCommand(record: Record<string, unknown>): AiCommand | null {
   if (record.ai === "refresh") return { ai: "refresh" };
   if (record.ai === "auto") return { ai: "auto" };
@@ -18,6 +42,7 @@ export function parseAiCommand(record: Record<string, unknown>): AiCommand | nul
 export function aiControlError(derived: Derived, command?: AiCommand): string | null {
   if (derived.state === "offline") return "Lamp offline";
   if (derived.state === "emergency") return "Release Safety stop to adjust AI";
+  if (derived.aiAuto == null) return "AI controls require updated Gateway firmware";
 
   if (command && "ai" in command) {
     if ((command.ai === "refresh" || command.ai === "auto") && derived.aiStatus === "disabled") {

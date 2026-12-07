@@ -20,6 +20,14 @@ inline bool isDiscordRetryableHttp(int code) {
   return code <= 0 || code == 408 || code == 429 || code >= 500;
 }
 
+// Applies Discord's Retry-After to the whole webhook whenever HTTP 429 is returned, even if
+// the failing alert is dropped after exhausting its retries.
+inline uint32_t nextDiscordCooldownMs(int httpCode, bool willRetry, uint32_t retryAfterMs,
+                                      uint32_t retryMs, uint32_t minIntervalMs) {
+  if (httpCode == 429) return retryAfterMs;
+  return willRetry ? retryMs : minIntervalMs;
+}
+
 inline uint32_t parseRetryAfterMs(const char *header, uint32_t defaultMs, uint32_t minMs,
                                   uint32_t maxMs) {
   if (minMs > maxMs) minMs = maxMs;

@@ -58,7 +58,7 @@ export interface Derived {
   presenceSource: PresenceSource | null;
   safe: boolean;
   ai: boolean;
-  aiAuto: boolean;
+  aiAuto: boolean | null;
   aiStatus: AiStatus;
   aiReason: string | null;
   aiError: string | null;
@@ -213,8 +213,10 @@ export function derive(state: PublicState, now = Date.now()): Derived {
   const currentMa = liveGateway?.current_mA ?? snapshot?.current_mA ?? null;
 
   const ai = control.ai === 1;
-  const aiAuto = typeof control.ai_auto === "number" ? control.ai_auto === 1 : true;
-  const aiStatus = asAiStatus(control.ai_status) ?? (!aiAuto ? "paused" : ai ? "active" : "waiting");
+  const aiAuto = typeof control.ai_auto === "number" ? control.ai_auto === 1 : null;
+  const aiStatus =
+    asAiStatus(control.ai_status) ??
+    (aiAuto === false ? "paused" : ai ? "active" : "waiting");
   const aiReason =
     typeof control.ai_reason === "string" && control.ai_reason.trim().length > 0
       ? control.ai_reason.trim()

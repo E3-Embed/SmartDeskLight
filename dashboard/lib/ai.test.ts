@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { aiControlError, aiStatusMeta, parseAiCommand } from "./ai";
+import { aiControlError, aiStatusMeta, isAiCommandConfirmed, parseAiCommand } from "./ai";
 import { derive } from "./derive";
 import { mockAiCommand, mockCommand, setMockScenario, startMock } from "./mock";
 import { snapshot } from "./store";
@@ -114,6 +114,79 @@ describe("AI command helpers", () => {
       NOW,
     );
     expect(aiControlError(safe, { ai: "refresh" })).toMatch(/Safety stop/);
+
+    const legacy = derive(
+      baseState({
+        snapshot: { ...baseState().snapshot, ai_auto: undefined, ai_status: undefined },
+        gateway: { ...baseState().gateway, ai_auto: undefined, ai_status: undefined },
+      }),
+      NOW,
+    );
+    expect(legacy.aiAuto).toBeNull();
+    expect(aiControlError(legacy, { ai: "off" })).toMatch(/updated Gateway firmware/i);
+    expect(aiControlError(legacy, { ai: "auto" })).toMatch(/updated Gateway firmware/i);
+    expect(aiControlError(legacy, { ai: "refresh" })).toMatch(/updated Gateway firmware/i);
+    expect(aiControlError(legacy, { feedback: "reset" })).toMatch(/updated Gateway firmware/i);
+  });
+
+  it("confirms AI commands only from gateway telemetry state", () => {
+    const active = derive(baseState(), NOW);
+    const paused = derive(
+      baseState({
+        snapshot: { ...baseState().snapshot, ai_auto: 0, ai_status: "paused" },
+        gateway: { ...baseState().gateway, ai_auto: 0, ai_status: "paused" },
+      }),
+      NOW,
+    );
+    const thinking = derive(
+      baseState({
+        snapshot: { ...baseState().snapshot, ai_status: "thinking" },
+        gateway: { ...baseState().gateway, ai_status: "thinking" },
+      }),
+      NOW,
+    );
+    const updated = derive(
+      baseState({
+        snapshot: { ...baseState().snapshot, ai_ts: Math.floor(NOW / 1000), ai_suggestions: 2 },
+        gateway: { ...baseState().gateway, ai_ts: Math.floor(NOW / 1000), ai_suggestions: 2 },
+      }),
+      NOW,
+    );
+    const biased = derive(
+      baseState({
+        snapshot: { ...baseState().snapshot, pref_pct: -15 },
+        gateway: { ...baseState().gateway, pref_pct: -15 },
+      }),
+      NOW,
+    );
+
+    expect(
+      isAiCommandConfirmed({ command: { ai: "off" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, active),
+    ).toBe(false);
+    expect(
+      isAiCommandConfirmed({ command: { ai: "off" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, paused),
+    ).toBe(true);
+    expect(
+      isAiCommandConfirmed({ command: { ai: "auto" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, paused),
+    ).toBe(false);
+    expect(
+      isAiCommandConfirmed({ command: { ai: "auto" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, active),
+    ).toBe(true);
+    expect(
+      isAiCommandConfirmed({ command: { ai: "refresh" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, active),
+    ).toBe(false);
+    expect(
+      isAiCommandConfirmed({ command: { ai: "refresh" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, thinking),
+    ).toBe(true);
+    expect(
+      isAiCommandConfirmed({ command: { ai: "refresh" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, updated),
+    ).toBe(true);
+    expect(
+      isAiCommandConfirmed({ command: { feedback: "reset" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, biased),
+    ).toBe(false);
+    expect(
+      isAiCommandConfirmed({ command: { feedback: "reset" }, beforeUpdatedAt: null, beforeSuggestions: 0 }, active),
+    ).toBe(true);
   });
 
   it("maps every AI status to English and Thai metadata", () => {

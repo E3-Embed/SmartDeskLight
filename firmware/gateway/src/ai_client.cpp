@@ -11,6 +11,14 @@
 #include "ca_bundle.h"
 #include "secrets.h"
 
+#ifndef OPENROUTER_API_KEY
+#define OPENROUTER_API_KEY ""
+#endif
+
+#ifndef LLM_API_KEY
+#define LLM_API_KEY ""
+#endif
+
 #ifndef LLM_API_URL
 #define LLM_API_URL ""
 #endif
@@ -75,9 +83,9 @@ void setError(Result &res, const char *msg) {
   ai_logic::sanitizeText(msg, res.error, sizeof(res.error));
 }
 
-bool resolvedUrl(char *out, size_t outSize) {
-  const char *raw = (LLM_API_URL[0] != '\0') ? LLM_API_URL : cfg::kAiEndpoint;
-  return ai_logic::resolveChatCompletionsUrl(raw, out, outSize);
+bool resolvedProvider(char *urlOut, size_t urlOutSize, const char *&apiKeyOut) {
+  return ai_logic::resolveAiProviderConfig(cfg::kAiEndpoint, OPENROUTER_API_KEY, LLM_API_URL,
+                                           LLM_API_KEY, urlOut, urlOutSize, &apiKeyOut);
 }
 
 const char *resolvedModel() {
@@ -109,11 +117,13 @@ String buildRequestBody(const char *model, const String &situation, bool include
   return body;
 }
 
-bool postChatCompletions(const char *url, const String &body, int &codeOut, String &payloadOut,
-                         String &errOut) {
-  HTTPClient http;
+bool postChatCompletions(const char *url, const char *apiKey, const String &body, int &codeOut,
+                         String &payloadOut, String &errOut) {
+  // Declare transports before HTTPClient so HTTPClient is destroyed first and ~HTTPClient()
+  // never dereferences a destroyed transport pointer.
   WiFiClient plain;
   WiFiClientSecure tls;
+  HTTPClient http;
   bool begun = false;
   if (ai_logic::isHttpsUrl(url)) {
 #if defined(ALLOW_INSECURE_TLS)
@@ -132,8 +142,8 @@ bool postChatCompletions(const char *url, const String &body, int &codeOut, Stri
 
   http.setTimeout(15000);
   http.addHeader("Content-Type", "application/json");
-  if (LLM_API_KEY[0] != '\0') {
-    http.addHeader("Authorization", String("Bearer ") + LLM_API_KEY);
+  if (apiKey && apiKey[0] != '\0') {
+    http.addHeader("Authorization", String("Bearer ") + apiKey);
   }
   if (ai_logic::isOpenRouterUrl(url)) {
     http.addHeader("HTTP-Referer", cfg::kAiAppUrl);
@@ -176,13 +186,24 @@ String extractMessageText(JsonObject msg) {
 
 bool enabled() {
   char url[192];
-  return resolvedUrl(url, sizeof(url)) && ai_logic::isAiConfigured(url, LLM_API_KEY);
+  const char *apiKey = "";
+  const bool ok = resolvedProvider(url, sizeof(url), apiKey);
+  if (!ok && ai_logic::hasNonWhitespace(LLM_API_KEY) && !ai_logic::hasNonWhitespace(LLM_API_URL)) {
+    static bool warnedLegacyKey = false;
+    if (!warnedLegacyKey) {
+      warnedLegacyKey = true;
+      Serial.println("[ai] LLM_API_KEY ignored without LLM_API_URL: set OPENROUTER_API_KEY for "
+                     "OpenRouter or set LLM_API_URL for another provider");
+    }
+  }
+  return ok;
 }
 
 Result requestProfile(const Context &ctx) {
   Result res;
   char url[192];
-  if (!resolvedUrl(url, sizeof(url)) || !ai_logic::isAiConfigured(url, LLM_API_KEY)) {
+  const char *apiKey = "";
+  if (!resolvedProvider(url, sizeof(url), apiKey)) {
     setError(res, "no API key");
     return res;
   }
@@ -195,7 +216,7 @@ Result requestProfile(const Context &ctx) {
   int code = 0;
   String payload;
   String netErr;
-  if (!postChatCompletions(url, buildRequestBody(model, situation, true, true, useOpenRouter),
+  if (!postChatCompletions(url, apiKey, buildRequestBody(model, situation, true, true, useOpenRouter),
                            code, payload, netErr)) {
     setError(res, "TLS init failed");
     return res;
@@ -206,7 +227,7 @@ Result requestProfile(const Context &ctx) {
     const bool dropMaxTokens = payload.indexOf("max_tokens") >= 0;
     payload = "";
     netErr = "";
-    if (!postChatCompletions(url,
+    if (!postChatCompletions(url, apiKey,
                              buildRequestBody(model, situation, false, !dropMaxTokens, false),
                              code, payload, netErr)) {
       res.latencyMs = millis() - t0;

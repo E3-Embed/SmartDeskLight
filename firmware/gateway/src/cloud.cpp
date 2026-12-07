@@ -34,10 +34,7 @@ uint32_t lastStateMs = 0;
 uint32_t lastGwTelemetryMs = 0;
 uint32_t lastPresenceMs = 0;
 uint32_t lastPresenceSig = 0;
-uint32_t nextAiAllowedMs = 0;
-bool aiHasRun = false;
-bool aiInitialDone = false;
-ai_logic::AiBackoff aiBackoff;
+ai_logic::AiScheduler aiScheduler;
 uint32_t lastNtpRetryMs = 0;
 bool timeConfigured = false;
 bool wasOnline = false;
@@ -544,15 +541,16 @@ void handleAlerts(bool httpUp, bool mqttUp) {
         const bool retryable = alert_outbox::isDiscordRetryableHttp(httpCode);
         const bool willRetry =
             alertOutbox.markDiscordFailed(idx, retryable, cfg::kDiscordMaxAttempts);
+        const uint32_t waitMs = alert_outbox::nextDiscordCooldownMs(
+            httpCode, willRetry, retryAfterMs, cfg::kDiscordRetryMs, cfg::kDiscordMinIntervalMs);
+        discordCooldown.arm(doneMs, waitMs);
         if (willRetry) {
-          const uint32_t waitMs = (httpCode == 429) ? retryAfterMs : cfg::kDiscordRetryMs;
-          discordCooldown.arm(doneMs, waitMs);
           Serial.printf("[cloud] Discord HTTP %d, retrying in %lu ms\n", httpCode,
                         static_cast<unsigned long>(waitMs));
         } else {
-          discordCooldown.arm(doneMs, cfg::kDiscordMinIntervalMs);
-          Serial.printf("[cloud] Discord HTTP %d, alert dropped (%s)\n", httpCode,
-                        retryable ? "max retries" : "permanent");
+          Serial.printf("[cloud] Discord HTTP %d, alert dropped (%s, cooldown %lu ms)\n", httpCode,
+                        retryable ? "max retries" : "permanent",
+                        static_cast<unsigned long>(waitMs));
         }
       }
     }
@@ -578,18 +576,15 @@ void maybeRunAi(bool online) {
       return;
     }
     if (!s.lamp.sensorReady || s.lamp.safe || s.lamp.away) return;
-    if (requested && s.ai.requestNotBeforeMs != 0 &&
-        static_cast<int32_t>(now - s.ai.requestNotBeforeMs) < 0) {
-      return;
-    }
-    if (!requested && aiHasRun && static_cast<int32_t>(now - nextAiAllowedMs) < 0) {
+    if (!aiScheduler.canRun(now, requested, s.ai.requestNotBeforeMs, cfg::kAiPeriodMs)) {
       return;
     }
 
     xEventGroupClearBits(app::events, app::kBitAiRequest);
     const ai_logic::AiTrigger trigger =
         requested ? s.ai.latestTrigger
-                  : (aiInitialDone ? ai_logic::AiTrigger::Periodic : ai_logic::AiTrigger::Startup);
+                  : (aiScheduler.hasSuccess ? ai_logic::AiTrigger::Periodic
+                                            : ai_logic::AiTrigger::Startup);
     s.ai.pendingTriggerMask = 0;
     s.ai.requestNotBeforeMs = 0;
     s.ai.status = ai_logic::AiStatus::Thinking;
@@ -630,17 +625,18 @@ void maybeRunAi(bool online) {
   ev.type = app::EventType::NewProfile;
   ev.mode = ctx.mode;
   bool sendEvent = false;
+  const uint32_t doneMs = millis();
+  if (res.ok) {
+    aiScheduler.onSuccess(doneMs);
+  } else {
+    aiScheduler.onError(doneMs, cfg::kAiPeriodMs, cfg::kAiRetryMinMs);
+  }
   {
     app::StateLock lock;
     if (app::state.mode == ctx.mode && app::state.ai.autoEnabled) {
       sendEvent = true;
-      const uint32_t doneMs = millis();
-      aiHasRun = true;
       app::state.ai.latencyMs = res.latencyMs;
       if (res.ok) {
-        aiBackoff.onSuccess();
-        aiInitialDone = true;
-        nextAiAllowedMs = doneMs + cfg::kAiPeriodMs;
         app::state.ai.status = ai_logic::AiStatus::Active;
         app::state.ai.updatedEpoch = app::nowEpoch();
         app::state.ai.lastError[0] = '\0';
@@ -649,12 +645,10 @@ void maybeRunAi(bool online) {
         ev.profile = res.profile;
         ev.aiErrorFallback = false;
       } else {
-        aiBackoff.onError();
-        nextAiAllowedMs = doneMs + aiBackoff.nextRetryDelayMs(cfg::kAiPeriodMs, cfg::kAiRetryMinMs);
         app::state.ai.status = ai_logic::AiStatus::Error;
         strncpy(app::state.ai.lastError, res.error, sizeof(app::state.ai.lastError) - 1);
         app::state.ai.lastError[sizeof(app::state.ai.lastError) - 1] = '\0';
-        const bool fallback = aiBackoff.shouldFallbackToRules(app::state.profile.fromAi);
+        const bool fallback = aiScheduler.backoff.shouldFallbackToRules(app::state.profile.fromAi);
         if (fallback) app::state.ai.reason[0] = '\0';
         ev.profile.fromAi = false;
         ev.aiErrorFallback = fallback;

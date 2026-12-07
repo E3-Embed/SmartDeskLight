@@ -9,7 +9,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { aiControlError, aiStatusMeta, type AiCommand } from "@/lib/ai";
+import {
+  aiControlError,
+  aiStatusMeta,
+  isAiCommandConfirmed,
+  type AiCommand,
+  type PendingAiCommand,
+} from "@/lib/ai";
 import { formatQueuedSummary } from "@/lib/command-buffer";
 import { derive, type Derived, type Tone } from "@/lib/derive";
 import { FILTERS } from "@/lib/filters";
@@ -909,7 +915,7 @@ function ControlsPanelContent({
                     : "border-control-border bg-surface text-muted hover:text-ink"
                 }`}
               >
-                {derived.aiAuto ? "AI On" : "Rules only"}
+                {derived.aiAuto == null ? "AI · Legacy" : derived.aiAuto ? "AI On" : "Rules only"}
               </button>
               <button
                 type="button"
@@ -1117,7 +1123,8 @@ export function UserStudioApp() {
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "alert" } | null>(null);
   const [alertToast, setAlertToast] = useState<Alert | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSubmitting, setAiSubmitting] = useState(false);
+  const [pendingAi, setPendingAi] = useState<PendingAiCommand | null>(null);
 
   const sheetTriggerRef = useRef<HTMLButtonElement>(null);
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
@@ -1228,20 +1235,18 @@ export function UserStudioApp() {
     onToast: setToast,
   });
 
-  const sendAiCommand = useCallback(async (command: AiCommand) => {
-    setAiBusy(true);
-    try {
-      const response = await fetch("/api/cmd", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(command),
-        signal: AbortSignal.timeout(5_000),
-      });
-      const result = (await response.json()) as { ok?: boolean; error?: string };
-      if (!response.ok || !result.ok) {
-        setToast({ text: result.error ?? "AI command failed", tone: "alert" });
+  const aiConfirmed = pendingAi != null && isAiCommandConfirmed(pendingAi, derived);
+  const aiBusy = aiSubmitting || pendingAi != null;
+
+  useEffect(() => {
+    if (!pendingAi) return;
+    const timer = window.setTimeout(() => {
+      setPendingAi(null);
+      if (!aiConfirmed) {
+        setToast({ text: "Gateway did not confirm the AI command", tone: "alert" });
         return;
       }
+      const { command } = pendingAi;
       if ("feedback" in command) {
         setToast({ text: "Reset brightness preference for this scene", tone: "ok" });
       } else if (command.ai === "off") {
@@ -1249,14 +1254,43 @@ export function UserStudioApp() {
       } else if (command.ai === "auto") {
         setToast({ text: "Adaptive AI enabled", tone: "ok" });
       } else {
-        setToast({ text: "Requested fresh AI lighting profile", tone: "ok" });
+        setToast({ text: "AI is updating the lighting profile", tone: "ok" });
       }
-    } catch {
-      setToast({ text: "Could not reach lamp server", tone: "alert" });
-    } finally {
-      setAiBusy(false);
-    }
-  }, []);
+    }, aiConfirmed ? 0 : 8_000);
+    return () => window.clearTimeout(timer);
+  }, [pendingAi, aiConfirmed]);
+
+  const sendAiCommand = useCallback(
+    async (command: AiCommand) => {
+      setAiSubmitting(true);
+      try {
+        const response = await fetch("/api/cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+          signal: AbortSignal.timeout(5_000),
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!response.ok || !result.ok) {
+          setToast({ text: result.error ?? "AI command failed", tone: "alert" });
+          return;
+        }
+        setPendingAi({
+          command,
+          beforeUpdatedAt: derived.aiUpdatedAt,
+          beforeSuggestions: derived.aiStats.suggestions,
+        });
+      } catch {
+        setToast({ text: "Could not reach lamp server", tone: "alert" });
+      } finally {
+        setAiSubmitting(false);
+      }
+    },
+    [derived.aiStats.suggestions, derived.aiUpdatedAt],
+  );
 
   useEffect(() => {
     if (!toast) return;

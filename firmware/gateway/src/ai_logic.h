@@ -142,8 +142,16 @@ inline bool isOpenRouterUrl(const char *url) {
                  strncmp(url, "https://www.openrouter.ai/", 26) == 0);
 }
 
+inline bool hasNonWhitespace(const char *s) {
+  if (!s) return false;
+  for (; *s != '\0'; ++s) {
+    if (*s != ' ' && *s != '\t' && *s != '\r' && *s != '\n') return true;
+  }
+  return false;
+}
+
 inline bool isAiConfigured(const char *url, const char *apiKey) {
-  if (isHttpsUrl(url)) return apiKey && apiKey[0] != '\0';
+  if (isHttpsUrl(url)) return hasNonWhitespace(apiKey);
   if (isHttpUrl(url)) return true;
   return false;
 }
@@ -196,6 +204,35 @@ inline bool resolveChatCompletionsUrl(const char *input, char *out, size_t outSi
     out[tlen] = '\0';
   }
   return true;
+}
+
+// Resolves endpoint URL and API key without leaking a legacy Gemini LLM_API_KEY to OpenRouter.
+// - If `llmApiUrl` is explicitly set, uses that endpoint with `llmApiKey` (falling back to
+//   `openRouterKey` only when the explicit URL points to OpenRouter).
+// - Otherwise uses `defaultEndpoint` (OpenRouter) ONLY when `openRouterKey` is set.
+inline bool resolveAiProviderConfig(const char *defaultEndpoint, const char *openRouterKey,
+                                    const char *llmApiUrl, const char *llmApiKey, char *urlOut,
+                                    size_t urlOutSize, const char **apiKeyOut) {
+  if (apiKeyOut) *apiKeyOut = "";
+  if (!urlOut || urlOutSize == 0) return false;
+  urlOut[0] = '\0';
+
+  if (hasNonWhitespace(llmApiUrl)) {
+    if (!resolveChatCompletionsUrl(llmApiUrl, urlOut, urlOutSize)) return false;
+    const char *key = "";
+    if (hasNonWhitespace(llmApiKey)) {
+      key = llmApiKey;
+    } else if (isOpenRouterUrl(urlOut) && hasNonWhitespace(openRouterKey)) {
+      key = openRouterKey;
+    }
+    if (apiKeyOut) *apiKeyOut = key;
+    return isAiConfigured(urlOut, key);
+  }
+
+  if (!hasNonWhitespace(openRouterKey)) return false;
+  if (!resolveChatCompletionsUrl(defaultEndpoint, urlOut, urlOutSize)) return false;
+  if (apiKeyOut) *apiKeyOut = openRouterKey;
+  return isAiConfigured(urlOut, openRouterKey);
 }
 
 struct FeedbackEntry {
@@ -302,6 +339,53 @@ struct AiBackoff {
 
   bool shouldFallbackToRules(bool hasAiProfile) const {
     return !hasAiProfile || consecutiveErrors >= 2;
+  }
+};
+
+// Separates error/rate-limit backoff from normal periodic cadence so user-triggered requests
+// (Refresh / Mode / Feedback) can preempt the 5-minute periodic timer after a success, but still
+// honor backoff after HTTP 429/5xx/network errors while staying queued until backoff expires.
+struct AiScheduler {
+  AiBackoff backoff;
+  bool hasSuccess = false;
+  uint32_t lastSuccessMs = 0;
+  bool retryPending = false;
+  uint32_t backoffStartMs = 0;
+  uint32_t backoffDurationMs = 0;
+
+  bool isBackoffActive(uint32_t nowMs) const {
+    return retryPending && (nowMs - backoffStartMs < backoffDurationMs);
+  }
+
+  bool canRun(uint32_t nowMs, bool requested, uint32_t requestNotBeforeMs,
+              uint32_t periodMs) const {
+    if (isBackoffActive(nowMs)) return false;
+    if (requested) {
+      if (requestNotBeforeMs != 0 && static_cast<int32_t>(nowMs - requestNotBeforeMs) < 0) {
+        return false;
+      }
+      return true;
+    }
+    if (retryPending) return true;
+    if (!hasSuccess) return true;
+    return (nowMs - lastSuccessMs) >= periodMs;
+  }
+
+  void onSuccess(uint32_t nowMs) {
+    backoff.onSuccess();
+    hasSuccess = true;
+    lastSuccessMs = nowMs;
+    retryPending = false;
+    backoffStartMs = 0;
+    backoffDurationMs = 0;
+  }
+
+  uint32_t onError(uint32_t nowMs, uint32_t periodMs, uint32_t baseRetryMs) {
+    backoff.onError();
+    retryPending = true;
+    backoffStartMs = nowMs;
+    backoffDurationMs = backoff.nextRetryDelayMs(periodMs, baseRetryMs);
+    return backoffDurationMs;
   }
 };
 

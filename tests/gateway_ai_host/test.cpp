@@ -106,6 +106,41 @@ void testUrlAndConfigHelpers() {
   assert(!ai_logic::isOpenRouterUrl("https://api.openai.com/v1/chat/completions"));
   assert(!ai_logic::isOpenRouterUrl(""));
   assert(!ai_logic::isOpenRouterUrl(nullptr));
+
+  // Legacy secrets.h (LLM_API_KEY only, no LLM_API_URL, no OPENROUTER_API_KEY) must NOT leak
+  // a Gemini key to OpenRouter.
+  const char *resolvedKey = nullptr;
+  assert(!ai_logic::resolveAiProviderConfig(cfg::kAiEndpoint, "", "", "AIzaLegacyGeminiKey", url,
+                                            sizeof(url), &resolvedKey));
+  assert(strcmp(resolvedKey, "") == 0);
+
+  // OpenRouter default requires OPENROUTER_API_KEY.
+  assert(ai_logic::resolveAiProviderConfig(cfg::kAiEndpoint, "sk-or-v1-test", "",
+                                           "AIzaLegacyGeminiKey", url, sizeof(url), &resolvedKey));
+  assert(strcmp(url, cfg::kAiEndpoint) == 0);
+  assert(strcmp(resolvedKey, "sk-or-v1-test") == 0);
+
+  // Explicit LLM_API_URL uses LLM_API_KEY (e.g. Gemini OpenAI-compatible or OpenAI).
+  assert(ai_logic::resolveAiProviderConfig(
+      cfg::kAiEndpoint, "sk-or-v1-test",
+      "https://generativelanguage.googleapis.com/v1beta/openai", "AIzaExplicitKey", url,
+      sizeof(url), &resolvedKey));
+  assert(strcmp(url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions") ==
+         0);
+  assert(strcmp(resolvedKey, "AIzaExplicitKey") == 0);
+
+  // Explicit OpenRouter URL can fall back to OPENROUTER_API_KEY if LLM_API_KEY is empty.
+  assert(ai_logic::resolveAiProviderConfig(cfg::kAiEndpoint, "sk-or-v1-test",
+                                           "https://openrouter.ai/api/v1", "", url, sizeof(url),
+                                           &resolvedKey));
+  assert(strcmp(url, "https://openrouter.ai/api/v1/chat/completions") == 0);
+  assert(strcmp(resolvedKey, "sk-or-v1-test") == 0);
+
+  // Local LAN HTTP endpoint works without any API key.
+  assert(ai_logic::resolveAiProviderConfig(cfg::kAiEndpoint, "", "http://192.168.1.50:11434/v1",
+                                           "", url, sizeof(url), &resolvedKey));
+  assert(strcmp(url, "http://192.168.1.50:11434/v1/chat/completions") == 0);
+  assert(strcmp(resolvedKey, "") == 0);
 }
 
 void testFeedbackLogAndTime() {
@@ -197,6 +232,33 @@ void testBackoff() {
 
   b.onSuccess();
   assert(b.consecutiveErrors == 0);
+
+  // AiScheduler separates error backoff from periodic cadence: user requests preempt the
+  // 5-minute periodic timer after success, but cannot bypass error backoff after 429/5xx.
+  ai_logic::AiScheduler sched;
+  assert(sched.canRun(100, true, 0, period));
+  assert(sched.canRun(100, false, 0, period));
+
+  sched.onSuccess(1000);
+  assert(!sched.canRun(2000, false, 0, period));         // periodic waits 5 min
+  assert(sched.canRun(2000, true, 0, period));           // user request runs immediately
+  assert(!sched.canRun(2000, true, 3500, period));       // feedback debounce honored
+  assert(sched.canRun(3500, true, 3500, period));
+  assert(sched.canRun(301000, false, 0, period));        // periodic due after 5 min
+
+  assert(sched.onError(5000, period, 15000UL) == 15000UL);
+  assert(sched.isBackoffActive(5000));
+  assert(!sched.canRun(6000, true, 0, period));          // Refresh/Mode/Feedback blocked during backoff
+  assert(!sched.canRun(19999, true, 0, period));
+  assert(!sched.canRun(19999, false, 0, period));
+  assert(sched.canRun(20000, true, 0, period));          // queued user request runs once backoff ends
+  assert(sched.canRun(20000, false, 0, period));         // automatic retry also runs once backoff ends
+
+  // 2nd error backs off for 30 s, including across uint32_t rollover.
+  assert(sched.onError(0xFFFFFF00UL, period, 15000UL) == 30000UL);
+  assert(!sched.canRun(0xFFFFFFFFUL, true, 0, period));
+  assert(!sched.canRun(29743UL, true, 0, period));
+  assert(sched.canRun(29744UL, true, 0, period));
 }
 
 void testAcceptanceTracker() {
@@ -261,6 +323,13 @@ void testDiscordHelpers() {
   assert(!alert_outbox::isDiscordRetryableHttp(400));
   assert(!alert_outbox::isDiscordRetryableHttp(401));
   assert(!alert_outbox::isDiscordRetryableHttp(404));
+
+  // HTTP 429 must apply Retry-After to the whole webhook even when the current alert is dropped.
+  assert(alert_outbox::nextDiscordCooldownMs(429, true, 25000, 15000, 1000) == 25000);
+  assert(alert_outbox::nextDiscordCooldownMs(429, false, 25000, 15000, 1000) == 25000);
+  assert(alert_outbox::nextDiscordCooldownMs(503, true, 25000, 15000, 1000) == 15000);
+  assert(alert_outbox::nextDiscordCooldownMs(503, false, 25000, 15000, 1000) == 1000);
+  assert(alert_outbox::nextDiscordCooldownMs(400, false, 25000, 15000, 1000) == 1000);
 }
 
 void testParseRetryAfterMs() {

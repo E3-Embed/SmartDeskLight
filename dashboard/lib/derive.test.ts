@@ -322,7 +322,7 @@ describe("derive", () => {
   it("stays backward compatible with legacy snapshots without ai_* fields", () => {
     const legacy = derive(makeState(), NOW);
     expect(legacy.ai).toBe(true);
-    expect(legacy.aiAuto).toBe(true);
+    expect(legacy.aiAuto).toBeNull();
     expect(legacy.aiStatus).toBe("active");
     expect(legacy.aiReason).toBeNull();
     expect(legacy.aiError).toBeNull();

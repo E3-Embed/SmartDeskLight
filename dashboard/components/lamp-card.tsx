@@ -487,7 +487,7 @@ export function LampCard({
                   title={aiToggleBlocked ?? (derived.aiAuto ? "สลับเป็นกฎสำรอง" : "เปิด AI อัตโนมัติ")}
                   className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] font-medium text-ink transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {derived.aiAuto ? "AI: เปิด" : "AI: พัก"}
+                  {derived.aiAuto == null ? "AI · รุ่นเก่า" : derived.aiAuto ? "AI: เปิด" : "AI: พัก"}
                 </button>
                 <button
                   type="button"

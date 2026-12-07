@@ -101,7 +101,7 @@ Warm filter เข้าระหว่าง 20:00–06:00 ตามเวล�
 2. **ตรวจใบรับรอง (E5):** NPMplus ออกใบรับรองด้วย ACME ซึ่งต่อลูกโซ่ถึง root สาธารณะที่มีอยู่ใน CA bundle ที่ฝังมากับ Arduino core เฟิร์มแวร์จึงเรียก `ca::useBuiltin()` ไม่ต้องมีไฟล์ PEM หรือ pin fingerprint ตรวจเองได้ด้วย
    `openssl s_client -connect gw.embed.rachatat.com:8883 -servername gw.embed.rachatat.com </dev/null | openssl x509 -noout -issuer`
    การตรวจลูกโซ่ใช้เวลาระบบเทียบวันหมดอายุ เกตเวย์จึงรอ NTP ซิงก์สำเร็จก่อนเปิด TLS ทุกครั้ง (ถ้าไม่สำเร็จใน 60 วินาทีจะตั้ง SNTP ใหม่)
-3. **AI (OpenRouter / OpenAI-compatible):** ใส่คีย์ OpenRouter (`sk-or-v1-...`) ใน `LLM_API_KEY` (เว้นว่างกับ `https://` = ใช้โปรไฟล์ตามกฎอย่างเดียว) และตั้ง `LLM_API_URL` / `LLM_MODEL` ใน `include/secrets.h` หากต้องการเปลี่ยนโมเดลหรือผู้ให้บริการ (ค่าเริ่มต้นคือ OpenRouter `deepseek/deepseek-v4.1-flash-1017` ใน `cfg::kAiEndpoint` และ `cfg::kAiModel`)
+3. **AI (OpenRouter / OpenAI-compatible):** ใส่คีย์ OpenRouter (`sk-or-v1-...`) ใน `OPENROUTER_API_KEY` (เว้นว่างกับ `LLM_API_URL ""` = ใช้โปรไฟล์ตามกฎอย่างเดียว) หรือระบุ `LLM_API_URL` คู่กับ `LLM_API_KEY` / `LLM_MODEL` ใน `include/secrets.h` เพื่อใช้ผู้ให้บริการอื่น (คีย์ `LLM_API_KEY` เก่าที่ไม่มี `LLM_API_URL` จะไม่ถูกส่งไป OpenRouter โดยอัตโนมัติ)
 4. **Discord:** สร้าง webhook ของช่องแชตแล้วใส่ URL ใน `DISCORD_WEBHOOK`
 5. **โหนดเซนเซอร์:** ไม่ต้องตั้ง MAC หรือช่อง Wi-Fi ของเกตเวย์ล่วงหน้า โหนดจะ broadcast heartbeat ไล่ช่อง 1–13 หาเกตเวย์ เรียนรู้ MAC จาก ACK แล้วสลับเป็น unicast และสแกนใหม่เองถ้าเงียบเกิน 15 วินาที (รายละเอียดใน `docs/protocols.md`)
 6. บิลด์และแฟลช: `pio run -d firmware/gateway -t upload && pio device monitor -d firmware/gateway`
