@@ -109,13 +109,15 @@ Warm filter เข้าระหว่าง 20:00–06:00 ตามเวล�
 
 ### Topic ของ MQTT
 
+ฟิลด์สถานะโคมและรูปแบบคำสั่งทดสอบฟิลเตอร์อยู่ใน [เอกสารโปรโตคอล](../../docs/protocols.md#สถานะโคม)
+
 | Topic | ทิศทาง | ข้อมูล |
 |---|---|---|
-| `@msg/sdl/gw/telemetry` | เกตเวย์ → คลาวด์ ทุก 2 วินาที | สถานะเกตเวย์: `uptime_s, wifi_up, wifi_code, rssi, wifi_ch, ip, wifi_retries, mqtt_fails, ntp, time, heap, heap_min, temp_c, reset, nodes, mode, safe, pwm, buffered, dropped` พร้อมค่าสดของเซนเซอร์เกตเวย์: `dist_mm, dist_ok, tof_ok, presence, presence_src, lamp_mW, bus_V, current_mA, ina_ok, energy_Wh` |
+| `@msg/sdl/gw/telemetry` | เกตเวย์ → คลาวด์ ประมาณทุก 1 วินาที | สถานะเกตเวย์: `uptime_s, wifi_up, wifi_code, rssi, wifi_ch, ip, wifi_retries, mqtt_fails, ntp, time, heap, heap_min, temp_c, reset, nodes, mode, safe, pwm, buffered, dropped` พร้อมค่าสดของเซนเซอร์เกตเวย์: `dist_mm, dist_ok, tof_ok, presence, presence_src, lamp_mW, bus_V, current_mA, ina_ok, energy_Wh` |
 | `@msg/sdl/sensor/telemetry` | เกตเวย์ → คลาวด์ ทุกชุดค่าที่อ่านได้ | ค่าที่วัดได้ของโหนด: `node_id, seq, ts, node_ms, lux, r, g, b, c, cct` — `node_id` (`N1`, `N2`, …) บอกว่าเป็นโหนดไหน; payload มีเฉพาะค่าที่วัดได้ ไม่มี heartbeat ปน |
 | `@msg/sdl/sensor/health` | เกตเวย์ → คลาวด์ ทุก heartbeat (2 วินาที) | สุขภาพบอร์ดของโหนด: `node_id, seq, ts, node_ms, uptime_s, heap, heap_min, wifi_ch, reset, temp_c, tx_acked, tx_attempts` — ไม่มี `lux`/`cct` เพื่อไม่ให้ค่าศูนย์ถูกตีความเป็นห้องมืด |
 | `@msg/sdl/gw/state` | เกตเวย์ → คลาวด์ ทุก 10 วินาที | snapshot ล่าสุดของทุกอย่าง: `n1_lux, n1_cct, n1_up_s, n1_heap, n1_temp_c, n1_sys_age_s, n1_rx, n1_seq, dist_mm, dist_ok, tof_ok, presence, presence_src, lamp_mW, bus_V, current_mA, ina_ok, energy_Wh, energy_<mode>_Wh, power_<mode>_mW, diffuser, nd, warm, pwm, safe, mode, target_lux, target_cct, ai, buffered, dropped, heap, uptime_s, device` |
-| `@msg/sdl/cmd` | แดชบอร์ด → เกตเวย์ | `{"mode":"coding"}` หรือ `{"feedback":"too_bright"}` / `"too_dim"` |
+| `@msg/sdl/cmd` | แดชบอร์ด → เกตเวย์ | เลือกโหมด ส่ง feedback ทดสอบฟิลเตอร์ หรือ Resume Auto |
 | `@msg/sdl/alert` | เกตเวย์ → คลาวด์ | ข้อความแจ้งเตือน (ส่งเข้า Discord ด้วย) |
 | `@msg/sdl/gw/status` | เกตเวย์ → คลาวด์ (retained) | `"online"` / `"offline"` — `online` ส่งตอนเชื่อมต่อสำเร็จ ส่วน `offline` เป็น MQTT Last Will ที่ broker ส่งแทนเมื่อเกตเวย์ขาดการเชื่อมต่อเกิน keepalive 30 วินาที แดชบอร์ดจึงรู้สถานะลิงก์ทันทีที่ subscribe |
 | `@msg/sdl/sensor/status` | เกตเวย์ → คลาวด์ (retained) | presence ของโหนด: `{"ts":…,"N1":"online"}` — เขียนแทนโหนดที่ไม่มี MQTT session; `online` เมื่อมี heartbeat/ค่าที่วัดได้ภายใน 10 วินาที, `offline` เมื่อเงียบกว่านั้น; เขียนซ้ำเมื่อเปลี่ยน, ตอนเชื่อมต่อใหม่ และทุก 30 วินาที |

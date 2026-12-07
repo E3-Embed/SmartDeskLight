@@ -45,14 +45,11 @@ topic ของข้อมูลใช้รูปแบบเดียวก�
 
 | Topic | ทิศทาง | ข้อมูล |
 |---|---|---|
-| `@msg/sdl/gw/telemetry` | เกตเวย์ → คลาวด์ | สถานะเกตเวย์ (Wi-Fi, MQTT, NTP, heap, uptime, reset reason) ทุก 2 วินาที พร้อมค่าสดของเซนเซอร์เกตเวย์: `dist_mm, dist_ok, tof_ok, presence, presence_src, lamp_mW, bus_V, current_mA, ina_ok, energy_Wh` |
-| `@msg/sdl/sensor/telemetry` | เกตเวย์ → คลาวด์ | **ค่าที่วัดได้** ของโหนดหนึ่งชุด: `lux, r, g, b, c, cct`; `node_id` ระบุว่าเป็นโหนดไหน |
-| `@msg/sdl/sensor/health` | เกตเวย์ → คลาวด์ | **heartbeat/สุขภาพบอร์ด** ของโหนด ทุก 2 วินาที: `uptime_s, heap, reset, temp_c, tx_*` — ไม่มีค่าที่วัดได้ปนมา |
-| `@msg/sdl/gw/state` | เกตเวย์ → คลาวด์ | snapshot ล่าสุดของทุกโหนดและสถานะโคม สำหรับ Dashboard (ทุก 10 วินาที) |
+| `@msg/sdl/gw/telemetry` | เกตเวย์ → คลาวด์ | สถานะเกตเวย์และโคมประมาณทุก 1 วินาที พร้อมค่าสดของเซนเซอร์เกตเวย์: `dist_mm, dist_ok, tof_ok, presence, presence_src, lamp_mW, bus_V, current_mA, ina_ok, energy_Wh` |
 | `@msg/sdl/gw/state` | เกตเวย์ → คลาวด์ | snapshot ล่าสุดของทุกโหนดและสถานะโคม สำหรับ Dashboard (ทุก ~10 วินาที) — มีฟิลด์ `ts` (epoch วินาที, 0 จนกว่า NTP จะ sync) |
 | `@msg/sdl/sensor/telemetry` | เกตเวย์ → คลาวด์ | ค่าที่วัดได้ของโหนด (`lux, r, g, b, c, cct`), `node_id` บอกว่าโหนดไหน; ส่งเฉพาะเมื่อ BH1750 อ่านสำเร็จ |
 | `@msg/sdl/sensor/health` | เกตเวย์ → คลาวด์ | heartbeat/สุขภาพบอร์ดของโหนด (`uptime_s, heap, temp_c, reset, tx_acked, tx_attempts`) ทุก 2 วินาที |
-| `@msg/sdl/cmd` | แดชบอร์ด → เกตเวย์ | โหมดกิจกรรม หรือ feedback จากผู้ใช้ |
+| `@msg/sdl/cmd` | แดชบอร์ด → เกตเวย์ | เลือกโหมด ส่ง feedback หรือทดสอบฟิลเตอร์ |
 | `@msg/sdl/alert` | เกตเวย์ → คลาวด์ | ข้อความแจ้งเตือน (ส่งเข้า Discord ด้วย) |
 | `@msg/sdl/gw/status` | เกตเวย์ → คลาวด์ | `"online"` / `"offline"` แบบ **retained** — ตัวเกตเวย์ประกาศ `online` ตอนเชื่อมต่อ และ broker ประกาศ `offline` แทนผ่าน MQTT Last Will เมื่อขาดการเชื่อมต่อเกิน keepalive (30 วินาที) |
 | `@msg/sdl/sensor/status` | เกตเวย์ → คลาวด์ | presence ของโหนดแบบ **retained**: `{"ts":…,"N1":"online","N2":"offline"}` — เกตเวย์เขียนแทนโหนดเพราะโหนดไม่มี MQTT session ของตัวเอง |
@@ -87,7 +84,23 @@ TCS34725 ที่ 100.8 ms / gain 16x และเป็น 0 ทั้งห�
  "r":810,"g":1020,"b":920,"c":1350,"cct":4300}
 ```
 
-snapshot บน `@msg/sdl/gw/state`:
+### สถานะโคม
+
+ทั้ง `@msg/sdl/gw/state` และ `@msg/sdl/gw/telemetry` ส่งฟิลด์ต่อไปนี้
+
+| ฟิลด์ | ความหมาย |
+|---|---|
+| `filter_ready` | Bitmask ของฟิลเตอร์ที่ตั้ง PWM ได้ มีพัลส์เริ่มต้นที่ทราบแล้ว และพ้นช่วงเริ่มต้นอัตโนมัติ |
+| `filter_manual` | Bitmask ของฟิลเตอร์ที่ค้างตำแหน่งจากคำสั่ง Manual ค่า `0` หมายถึงควบคุมแบบอัตโนมัติทุกชั้น |
+| `away` | `1` เมื่อโคมอยู่ใน Standby หลังไม่พบคนที่โต๊ะ 5 นาทีและยังได้รับค่าแสงสด มิฉะนั้นเป็น `0` |
+| `sensor_ready` | `1` เมื่อ Gateway มีค่า lux ที่ใช้ได้จาก Sensor Node หลักและมีอายุไม่เกิน 10 วินาที มิฉะนั้นเป็น `0` |
+| `sensor_offline` | `1` เมื่อค่า lux ล่าสุดเก่ากว่า 10 วินาที หรือยังไม่มีค่าแรกหลังเริ่มงานควบคุมเกิน 10 วินาที มิฉะนั้นเป็น `0` |
+
+Bitmask ทั้งสองใช้บิตเดียวกัน โดยบิต 0 (ค่า `1`) คือ Soft diffuser (`diffuser`)
+บิต 1 (ค่า `2`) คือ Glare shield (`nd`) และบิต 2 (ค่า `4`) คือ Warm filter (`warm`)
+ตัวอย่าง `filter_ready=7` หมายถึงพร้อมทั้งสามชั้น และ `filter_manual=2` หมายถึง Glare shield อยู่ใน Manual เพียงชั้นเดียว
+
+ตัวอย่าง snapshot บน `@msg/sdl/gw/state`
 
 ```json
 {"device":"sdl-gateway","ts":1795003828,"n1_lux":412.5,"n1_cct":4300,"n1_up_s":41,
@@ -96,7 +109,8 @@ snapshot บน `@msg/sdl/gw/state`:
  "current_mA":259,"ina_ok":1,"energy_Wh":1.284,"energy_reading_Wh":0.912,
  "energy_coding_Wh":0.372,"energy_drawing_Wh":0,"power_reading_mW":3110,
  "power_coding_mW":2900,"power_drawing_mW":0,
- "diffuser":1,"nd":0,"warm":0,"pwm":180,"safe":0,"mode":"reading",
+ "diffuser":1,"nd":1,"warm":0,"filter_ready":7,"filter_manual":2,
+ "pwm":180,"safe":0,"away":0,"sensor_ready":1,"sensor_offline":0,"mode":"reading",
  "target_lux":500,"target_cct":4000,"ai":0,"buffered":0,"dropped":0,
  "heap":182296,"uptime_s":1541}
 ```
@@ -113,6 +127,23 @@ Gateway ใช้สถานะ PIR จาก heartbeat ที่ได้ร�
 `energy_Wh` คือพลังงานสะสมตั้งแต่บูต จาก `lamp_mW` ที่ INA219 อ่านได้ (อินทิเกรตทุก 200 ms)
 แยกตามโหมดใน `energy_<mode>_Wh`; `power_<mode>_mW` เป็นกำลังเฉลี่ยของเวลาที่โหมดนั้นทำงาน
 ค่าทั้งคู่เป็น 0 จนกว่าโหมดนั้นจะได้ทำงาน จึงใช้เป็น metric พลังงานต่อโหมดในรายงานได้
+
+### คำสั่งทดสอบฟิลเตอร์
+
+ส่ง JSON หนึ่งคำสั่งต่อข้อความไปที่ `@msg/sdl/cmd` คำสั่งโหมดและ feedback ใช้รูปแบบเดิม เช่น
+`{"mode":"coding"}` และ `{"feedback":"too_bright"}`
+
+| Payload | ผล |
+|---|---|
+| `{"filter":"nd","enabled":true}` | เลื่อน Glare shield เข้าทางแสงและค้างใน Manual |
+| `{"filter":"nd","enabled":false}` | เลื่อน Glare shield ออกจากทางแสงและค้างใน Manual |
+| `{"filter":"auto"}` | Resume Auto คืนการควบคุมทั้งสามชั้นให้โปรไฟล์ปัจจุบัน |
+
+`filter` ใช้ `nd`, `warm` หรือ `diffuser` เพื่อเลือกชั้น และ `enabled` ต้องเป็น JSON boolean
+Gateway รับคำสั่งขยับเมื่อมีค่าแสงสด ฟิลเตอร์พร้อม และ Safety stop ไม่ทำงาน
+Dashboard ส่งคำสั่งทดสอบด้วย QoS 0 แบบไม่ retain และไม่เก็บเข้าคิวเมื่อออฟไลน์
+ให้ดูบิตของชั้นนั้นใน `filter_manual` ประกอบกับ `diffuser`, `nd` หรือ `warm`
+ซึ่งจะอัปเดตเมื่อพัลส์ถึงตำแหน่งที่สั่ง หลัง Resume Auto ค่า `filter_manual` จะกลับเป็น `0`
 
 ## เกตเวย์ ↔ AI · HTTPS
 
