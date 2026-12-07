@@ -507,6 +507,8 @@ void maybeRunAi(bool online) {
 }
 
 void aiTask(void *) {
+  // Keep the first request pending until Wi-Fi, time and sensor data are ready.
+  app::requestAiProfile();
   for (;;) {
     maybeRunAi((xEventGroupGetBits(app::events) & app::kBitWifiUp) && timeValid());
     vTaskDelay(pdMS_TO_TICKS(200));
