@@ -1,5 +1,6 @@
 "use client";
 
+import { aiControlError, aiStatusMeta, type AiCommand } from "@/lib/ai";
 import type { Derived } from "@/lib/derive";
 import { FILTERS } from "@/lib/filters";
 import {
@@ -259,15 +260,41 @@ export function LampCard({
   state,
   samples,
   now,
+  onAiCommand,
+  aiBusy = false,
 }: {
   derived: Derived;
   state: PublicState | null;
   samples: Sample[];
   now: number;
+  onAiCommand?: (command: AiCommand) => void;
+  aiBusy?: boolean;
 }) {
   const glowOpacity = 0.1 + (derived.pwm / 255) * 0.5;
   const washOpacity = derived.state === "offline" ? 0.05 : 0.22 + (derived.pwm / 255) * 0.4;
   const seenText = formatAgo(derived.lastSeenAt, now);
+  const aiMeta = aiStatusMeta(derived.aiStatus);
+  const aiChipClass =
+    aiMeta.tone === "alert"
+      ? "chip-alert"
+      : aiMeta.tone === "warn" || aiMeta.tone === "ok"
+        ? "chip-warn"
+        : "";
+  const aiToggleCmd: AiCommand = derived.aiAuto ? { ai: "off" } : { ai: "auto" };
+  const aiToggleBlocked = aiControlError(derived, aiToggleCmd);
+  const aiRefreshBlocked = aiControlError(derived, { ai: "refresh" });
+  const aiNote =
+    derived.aiStatus === "error"
+      ? `AI ขัดข้อง${derived.aiError ? ` (${derived.aiError})` : ""} · ${derived.ai ? "คงค่า AI เดิม" : "ใช้กฎสำรอง"}`
+      : derived.aiReason
+        ? derived.aiReason
+        : derived.aiStatus === "disabled"
+          ? "ไม่ได้ใส่คีย์ AI · ใช้กฎสำรอง"
+          : derived.aiStatus === "paused"
+            ? "พัก AI · ใช้กฎตามโหมดและเวลา"
+            : derived.aiStatus === "thinking"
+              ? "กำลังขอโปรไฟล์จาก AI…"
+              : "รอข้อมูลเซนเซอร์เพื่อขอโปรไฟล์ AI";
 
 
   return (
@@ -288,13 +315,19 @@ export function LampCard({
           <div className="flex flex-col items-end gap-1">
             <StateChip state={derived.state} />
             <div className="flex gap-1">
-              {derived.ai ? (
-                <span className="chip chip-warn">
-                  <IconSpark size={10} /> AI
-                </span>
-              ) : (
-                <span className="chip">กฎสำรอง</span>
-              )}
+              <span
+                className={`chip ${aiChipClass}`}
+                title={aiNote}
+              >
+                {derived.aiStatus === "error" ? (
+                  <IconAlert size={10} />
+                ) : derived.ai || derived.aiStatus === "thinking" ? (
+                  <IconSpark size={10} />
+                ) : (
+                  <Dot tone={aiMeta.tone} />
+                )}
+                {aiMeta.th}
+              </span>
               {derived.safe ? (
                 <span className="chip chip-safe">
                   <IconLock size={10} /> Safe
@@ -420,6 +453,58 @@ export function LampCard({
         </div>
 
         <FilterControls derived={derived} />
+
+        <div className="rounded-[9px] border border-line bg-surface-2/50 px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Dot
+                tone={aiMeta.tone}
+                pulse={derived.aiStatus === "thinking" || aiBusy}
+              />
+              <span className="truncate text-[11.5px] font-medium text-ink">
+                AI ปรับแสงอัตโนมัติ
+              </span>
+              {derived.aiLatencyMs != null || derived.aiStats.acceptanceRate != null ? (
+                <span className="num hidden shrink-0 text-[10px] text-muted sm:inline">
+                  {derived.aiLatencyMs != null
+                    ? `${(derived.aiLatencyMs / 1000).toFixed(1)}s`
+                    : ""}
+                  {derived.aiLatencyMs != null && derived.aiStats.acceptanceRate != null
+                    ? " · "
+                    : ""}
+                  {derived.aiStats.acceptanceRate != null
+                    ? `ยอมรับ ${derived.aiStats.acceptanceRate}%`
+                    : ""}
+                </span>
+              ) : null}
+            </div>
+            {onAiCommand ? (
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onAiCommand(aiToggleCmd)}
+                  disabled={aiBusy || aiToggleBlocked != null}
+                  title={aiToggleBlocked ?? (derived.aiAuto ? "สลับเป็นกฎสำรอง" : "เปิด AI อัตโนมัติ")}
+                  className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] font-medium text-ink transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {derived.aiAuto ? "AI: เปิด" : "AI: พัก"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAiCommand({ ai: "refresh" })}
+                  disabled={aiBusy || aiRefreshBlocked != null}
+                  title={aiRefreshBlocked ?? "ขอโปรไฟล์จาก AI ทันที"}
+                  className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {derived.aiStatus === "thinking" || aiBusy ? "กำลังคิด…" : "รีเฟรช"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <p className="mt-0.5 truncate text-[10.5px] text-muted" title={aiNote}>
+            {aiNote}
+          </p>
+        </div>
 
         <div className="flex items-center gap-2.5 rounded-[9px] border border-line bg-surface-2/50 px-2.5 py-1.5">
           <span

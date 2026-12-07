@@ -1,3 +1,4 @@
+import type { AiCommand } from "./ai";
 import {
   type CommandPayload,
   drainServerCommands,
@@ -7,6 +8,7 @@ import {
   serverCommandBuffer,
 } from "./command-buffer";
 import { FILTERS, type FilterCommand } from "./filters";
+import { clamp } from "./format";
 import {
   applyMessage,
   raiseAlert,
@@ -24,7 +26,10 @@ import {
   TOPIC_SENSOR_STATUS,
   TOPIC_SENSOR_TELEMETRY,
 } from "./topics";
-import type { MockScenario, Mode, Sample } from "./types";
+import type { AiStatus, Feedback, MockScenario, Mode, Sample } from "./types";
+
+const MIN_SCALE = 200 / 750;
+const MAX_SCALE = 750 / 200;
 
 interface Sim {
   scenario: MockScenario;
@@ -38,6 +43,21 @@ interface Sim {
   safe: boolean;
   filters: [boolean, boolean, boolean];
   filterManual: number;
+  brightnessScale: Record<Mode, number>;
+  aiAuto: boolean;
+  aiStatus: AiStatus;
+  aiReason: string;
+  aiError: string;
+  aiTs: number;
+  aiMs: number;
+  aiBaseLux: number;
+  aiFromAi: boolean;
+  aiSuggestions: number;
+  aiAccepted: number;
+  aiAdjusted: number;
+  aiPendingEval: boolean;
+  aiEvalStartMs: number;
+  aiTimer?: ReturnType<typeof setTimeout>;
   uptime: number;
   rx: number;
   seq: number;
@@ -94,9 +114,114 @@ function ruleProfile(mode: Mode, hour: number) {
   return { targetLux, targetCct, filters };
 }
 
+function scaledLux(baseLux: number, scale: number): number {
+  return Math.round(clamp(baseLux * scale, 200, 750));
+}
+
+function prefPct(scale: number): number {
+  return Math.round((scale - 1) * 100);
+}
+
+function clearAiTimer(sim: Sim) {
+  if (sim.aiTimer) {
+    clearTimeout(sim.aiTimer);
+    sim.aiTimer = undefined;
+  }
+}
+
+function mockAiRecommendation(
+  sim: Sim,
+  hour: number,
+  feedbackHint?: Feedback,
+): { baseLux: number; targetCct: number; filters: [boolean, boolean, boolean]; reason: string } {
+  const evening = hour >= 20 || hour < 6;
+  let baseLux = 500;
+  let targetCct = 4000;
+  let filters: [boolean, boolean, boolean] = [true, false, false];
+  let reason = "Balanced reading profile for desk ambient";
+
+  if (sim.mode === "coding") {
+    baseLux = 300;
+    targetCct = 4500;
+    filters = [true, true, false];
+    reason = "Reduced glare for monitor work";
+    if (feedbackHint === "too_dim") {
+      filters = [true, false, false];
+      reason = "Opened ND filter after too-dim feedback";
+    }
+  } else if (sim.mode === "drawing") {
+    baseLux = 700;
+    targetCct = 5000;
+    filters = [true, false, false];
+    reason = "Bright neutral daylight for fine detail";
+    if (feedbackHint === "too_bright") {
+      filters = [true, true, false];
+      reason = "Added ND glare shield after too-bright feedback";
+    }
+  } else if (feedbackHint === "too_bright" || sim.brightnessScale.reading < 0.9) {
+    filters = [true, true, false];
+    reason = "Engaged ND glare shield after too-bright feedback";
+  }
+
+  if (evening) {
+    filters = [filters[0], filters[1], true];
+    targetCct = 3000;
+    reason = `${reason} · warm night shift`;
+  }
+
+  return { baseLux, targetCct, filters, reason };
+}
+
+function applyMockAiProfile(sim: Sim, feedbackHint?: Feedback): void {
+  const hour = new Date().getHours();
+  const rec = mockAiRecommendation(sim, hour, feedbackHint);
+  const scale = sim.brightnessScale[sim.mode];
+  sim.aiBaseLux = rec.baseLux;
+  sim.targetLux = scaledLux(rec.baseLux, scale);
+  sim.targetCct = rec.targetCct;
+  for (const { index } of FILTERS) {
+    if ((sim.filterManual & (1 << index)) === 0) {
+      sim.filters[index] = rec.filters[index];
+    }
+  }
+  sim.aiFromAi = true;
+  sim.aiStatus = "active";
+  sim.aiReason = rec.reason;
+  sim.aiError = "";
+  sim.aiTs = Math.floor(Date.now() / 1000);
+  sim.aiMs = Math.round(920 + sim.rng() * 560);
+  sim.aiSuggestions += 1;
+  sim.aiPendingEval = true;
+  sim.aiEvalStartMs = Date.now();
+}
+
+function scheduleMockAi(sim: Sim, feedbackHint?: Feedback): void {
+  clearAiTimer(sim);
+  if (!sim.aiAuto || sim.safe || sim.scenario === "offline" || sim.scenario === "fault") {
+    return;
+  }
+  const modeAtRequest = sim.mode;
+  sim.aiStatus = "thinking";
+  sim.aiError = "";
+  sim.aiTimer = setTimeout(() => {
+    sim.aiTimer = undefined;
+    if (!sim.aiAuto || sim.mode !== modeAtRequest || sim.safe || sim.scenario === "offline") {
+      return;
+    }
+    applyMockAiProfile(sim, feedbackHint);
+    sim.dirty = true;
+    publishState(sim);
+    publishGateway(sim);
+  }, 650);
+  if (typeof sim.aiTimer === "object" && "unref" in sim.aiTimer && typeof sim.aiTimer.unref === "function") {
+    sim.aiTimer.unref();
+  }
+}
+
 function newSim(): Sim {
   const hour = new Date().getHours();
   const profile = ruleProfile("reading", hour);
+  const nowS = Math.floor(Date.now() / 1000);
   return {
     scenario: "normal",
     mode: "reading",
@@ -109,6 +234,23 @@ function newSim(): Sim {
     safe: false,
     filters: profile.filters,
     filterManual: 0,
+    brightnessScale: { reading: 1, coding: 1, drawing: 1 },
+    aiAuto: true,
+    aiStatus: "active",
+    aiReason:
+      hour >= 20 || hour < 6
+        ? "Balanced reading profile · warm night shift"
+        : "Balanced reading profile for desk ambient",
+    aiError: "",
+    aiTs: nowS - 42,
+    aiMs: 1240,
+    aiBaseLux: profile.targetLux,
+    aiFromAi: true,
+    aiSuggestions: 3,
+    aiAccepted: 3,
+    aiAdjusted: 0,
+    aiPendingEval: false,
+    aiEvalStartMs: 0,
     uptime: 4160,
     rx: 40218,
     seq: 40304,
@@ -163,7 +305,18 @@ function statePayload(sim: Sim) {
     mode: sim.mode,
     target_lux: Math.round(sim.targetLux),
     target_cct: Math.round(sim.targetCct),
-    ai: 1,
+    ai: sim.aiFromAi ? 1 : 0,
+    ai_auto: sim.aiAuto ? 1 : 0,
+    ai_status: sim.aiStatus,
+    ai_reason: sim.aiReason,
+    ai_error: sim.aiError,
+    ai_ts: sim.aiTs,
+    ai_ms: sim.aiMs,
+    ai_base_lux: Math.round(sim.aiBaseLux),
+    pref_pct: prefPct(sim.brightnessScale[sim.mode]),
+    ai_suggestions: sim.aiSuggestions,
+    ai_accepted: sim.aiAccepted,
+    ai_adjusted: sim.aiAdjusted,
     buffered: sim.buffered,
     dropped: sim.dropped,
     heap: 168_400 - (sim.tick % 40) * 120,
@@ -191,6 +344,20 @@ function gatewayPayload(sim: Sim, reset = "poweron") {
     mode: sim.mode,
     safe: sim.safe ? 1 : 0,
     pwm: Math.round(sim.pwm),
+    target_lux: Math.round(sim.targetLux),
+    target_cct: Math.round(sim.targetCct),
+    ai: sim.aiFromAi ? 1 : 0,
+    ai_auto: sim.aiAuto ? 1 : 0,
+    ai_status: sim.aiStatus,
+    ai_reason: sim.aiReason,
+    ai_error: sim.aiError,
+    ai_ts: sim.aiTs,
+    ai_ms: sim.aiMs,
+    ai_base_lux: Math.round(sim.aiBaseLux),
+    pref_pct: prefPct(sim.brightnessScale[sim.mode]),
+    ai_suggestions: sim.aiSuggestions,
+    ai_accepted: sim.aiAccepted,
+    ai_adjusted: sim.aiAdjusted,
     dist_mm: sim.presence ? Math.round(530 + noise(sim, 35)) : 0,
     dist_ok: sim.presence ? 1 : 0,
     tof_ok: 1,
@@ -309,6 +476,10 @@ function advance(sim: Sim) {
   }
 
   sim.safe = false;
+  if (sim.aiPendingEval && Date.now() - sim.aiEvalStartMs >= 60_000) {
+    sim.aiAccepted += 1;
+    sim.aiPendingEval = false;
+  }
   const error = sim.targetLux - sim.lux;
   sim.pwm += Math.max(-12, Math.min(12, error * 0.08));
   sim.pwm = Math.max(0, Math.min(255, sim.pwm));
@@ -414,15 +585,18 @@ export function setMockScenario(next: MockScenario): void {
     raiseAlert("Cloud connection restored: buffered readings flushed");
   }
   if (next === "offline") {
+    clearAiTimer(sim);
     setLink("offline", "Simulated: gateway disconnected");
     applyMessage(TOPIC_GATEWAY_STATUS, "offline");
   }
   if (next === "fault") {
+    clearAiTimer(sim);
     sim.alertsSent.delete("fault");
     sim.filterManual = 0;
     sim.filters = [false, false, false];
   }
   if (next === "safe") {
+    clearAiTimer(sim);
     sim.alertsSent.delete("safe");
     sim.safe = true;
     sim.presence = true;
@@ -431,10 +605,12 @@ export function setMockScenario(next: MockScenario): void {
     sim.filterManual = 0;
   }
   if (next === "away") {
+    clearAiTimer(sim);
     sim.presence = false;
     sim.safe = false;
   }
   if (next === "reboot") {
+    clearAiTimer(sim);
     sim.uptime = 0;
     sim.rx = 0;
     sim.seq = 0;
@@ -444,9 +620,15 @@ export function setMockScenario(next: MockScenario): void {
     sim.pwm = 0;
     sim.filterManual = 0;
     const profile = ruleProfile(sim.mode, new Date().getHours());
-    sim.targetLux = profile.targetLux;
+    sim.aiBaseLux = profile.targetLux;
+    sim.targetLux = scaledLux(profile.targetLux, sim.brightnessScale[sim.mode]);
     sim.targetCct = profile.targetCct;
     sim.filters = profile.filters;
+    sim.aiFromAi = false;
+    sim.aiStatus = sim.aiAuto ? "waiting" : "paused";
+    sim.aiReason = "";
+    sim.aiError = "";
+    sim.aiPendingEval = false;
     sim.alertsSent.clear();
     raiseAlert("Gateway restarted (panic) — uptime reset to 0");
     publishGateway(sim, "panic");
@@ -454,6 +636,7 @@ export function setMockScenario(next: MockScenario): void {
     setScenario("normal");
     sim.dirty = true;
     publishState(sim);
+    if (sim.aiAuto) scheduleMockAi(sim);
     flushMockBuffer(wasOffline);
     return;
   }
@@ -461,12 +644,20 @@ export function setMockScenario(next: MockScenario): void {
     const profile = ruleProfile(sim.mode, new Date().getHours());
     sim.safe = false;
     sim.presence = true;
-    sim.targetLux = profile.targetLux;
+    sim.aiBaseLux = profile.targetLux;
+    sim.targetLux = scaledLux(profile.targetLux, sim.brightnessScale[sim.mode]);
     sim.targetCct = profile.targetCct;
     sim.filters = profile.filters;
     sim.filterManual = 0;
     sim.alertsSent.clear();
     sim.lux = Math.max(40, sim.lux);
+    if (sim.aiAuto && !sim.aiFromAi) {
+      applyMockAiProfile(sim);
+    } else if (!sim.aiAuto) {
+      sim.aiStatus = "paused";
+      sim.aiFromAi = false;
+      sim.aiReason = "";
+    }
   }
   sim.dirty = true;
   publishState(sim);
@@ -505,28 +696,114 @@ export function mockCommand(command: { mode?: Mode; feedback?: "too_bright" | "t
   const sim = globalRef.__sdlMockSim;
   if (!sim) return false;
 
+  let feedbackHint: Feedback | undefined;
   if (command.mode) {
+    if (sim.aiPendingEval && Date.now() - sim.aiEvalStartMs >= 15_000) {
+      sim.aiAccepted += 1;
+    }
+    sim.aiPendingEval = false;
     const profile = ruleProfile(command.mode, new Date().getHours());
     sim.mode = command.mode;
-    sim.targetLux = profile.targetLux;
+    sim.aiBaseLux = profile.targetLux;
+    sim.targetLux = scaledLux(profile.targetLux, sim.brightnessScale[command.mode]);
     sim.targetCct = profile.targetCct;
     for (const { index } of FILTERS) {
       if (sim.filterManual & (1 << index)) profile.filters[index] = sim.filters[index];
     }
     sim.filters = profile.filters;
+    sim.aiFromAi = false;
+    sim.aiReason = "";
+    sim.aiStatus = sim.aiAuto ? "waiting" : "paused";
   }
 
   if (command.feedback) {
+    feedbackHint = command.feedback;
     const factor = command.feedback === "too_bright" ? 0.85 : 1.15;
-    sim.targetLux = Math.round(
-      Math.max(200, Math.min(750, sim.targetLux * factor)),
-    );
+    const nextScale = clamp(sim.brightnessScale[sim.mode] * factor, MIN_SCALE, MAX_SCALE);
+    sim.brightnessScale[sim.mode] = nextScale;
+    sim.targetLux = scaledLux(sim.aiBaseLux, nextScale);
+    if (sim.aiPendingEval) {
+      sim.aiAdjusted += 1;
+      sim.aiPendingEval = false;
+    }
+  }
+
+  if (sim.aiAuto && (command.mode || command.feedback)) {
+    scheduleMockAi(sim, feedbackHint);
   }
 
   sim.dirty = true;
   publishState(sim);
   publishGateway(sim);
   return true;
+}
+
+export function mockAiCommand(command: AiCommand): boolean {
+  const sim = globalRef.__sdlMockSim;
+  if (!sim || sim.safe || sim.scenario === "offline") return false;
+
+  if ("feedback" in command && command.feedback === "reset") {
+    sim.brightnessScale[sim.mode] = 1;
+    sim.targetLux = Math.round(sim.aiBaseLux);
+    if (sim.aiAuto) {
+      scheduleMockAi(sim);
+    }
+    sim.dirty = true;
+    publishState(sim);
+    publishGateway(sim);
+    return true;
+  }
+
+  if ("ai" in command) {
+    if (command.ai === "off") {
+      clearAiTimer(sim);
+      sim.aiAuto = false;
+      sim.aiPendingEval = false;
+      sim.aiFromAi = false;
+      sim.aiStatus = "paused";
+      sim.aiReason = "";
+      sim.aiError = "";
+      const profile = ruleProfile(sim.mode, new Date().getHours());
+      sim.aiBaseLux = profile.targetLux;
+      sim.targetLux = scaledLux(profile.targetLux, sim.brightnessScale[sim.mode]);
+      sim.targetCct = profile.targetCct;
+      for (const { index } of FILTERS) {
+        if ((sim.filterManual & (1 << index)) === 0) sim.filters[index] = profile.filters[index];
+      }
+      sim.dirty = true;
+      publishState(sim);
+      publishGateway(sim);
+      return true;
+    }
+
+    if (command.ai === "auto") {
+      sim.aiAuto = true;
+      sim.aiError = "";
+      if (sim.scenario === "fault") {
+        sim.aiStatus = "waiting";
+        sim.dirty = true;
+        publishState(sim);
+        publishGateway(sim);
+        return true;
+      }
+      scheduleMockAi(sim);
+      sim.dirty = true;
+      publishState(sim);
+      publishGateway(sim);
+      return true;
+    }
+
+    if (command.ai === "refresh") {
+      if (!sim.aiAuto || sim.scenario === "fault") return false;
+      scheduleMockAi(sim);
+      sim.dirty = true;
+      publishState(sim);
+      publishGateway(sim);
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function mockFilterCommand(command: FilterCommand): boolean {

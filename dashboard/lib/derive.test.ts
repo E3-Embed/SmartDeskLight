@@ -266,4 +266,67 @@ describe("derive", () => {
     const state = makeState({ snapshot: null, snapshotAt: null });
     expect(derive(state, NOW).state).toBe("waiting");
   });
+
+  it("derives AI metadata, acceptance rate, and gateway-over-snapshot error clearing", () => {
+    const state = makeState({
+      snapshot: {
+        ...makeState().snapshot,
+        ai: 1,
+        ai_auto: 1,
+        ai_status: "error",
+        ai_error: "HTTP 503",
+        ai_reason: "",
+        ai_ts: Math.floor((NOW - 30_000) / 1000),
+        ai_ms: 1420,
+        ai_base_lux: 500,
+        pref_pct: -15,
+        ai_suggestions: 5,
+        ai_accepted: 4,
+        ai_adjusted: 1,
+      },
+      snapshotAt: NOW - 5_000,
+      gateway: {
+        ...makeState().gateway,
+        ai: 1,
+        ai_auto: 1,
+        ai_status: "active",
+        ai_error: "",
+        ai_reason: "Balanced reading light",
+        ai_ts: Math.floor((NOW - 1_000) / 1000),
+        ai_ms: 980,
+        ai_base_lux: 500,
+        pref_pct: -15,
+        ai_suggestions: 6,
+        ai_accepted: 4,
+        ai_adjusted: 1,
+      },
+      gatewayAt: NOW - 1_000,
+    });
+    const derived = derive(state, NOW);
+    expect(derived.aiAuto).toBe(true);
+    expect(derived.aiStatus).toBe("active");
+    expect(derived.aiError).toBeNull();
+    expect(derived.aiReason).toBe("Balanced reading light");
+    expect(derived.aiUpdatedAt).toBe(Math.floor((NOW - 1_000) / 1000) * 1000);
+    expect(derived.aiLatencyMs).toBe(980);
+    expect(derived.aiBaseLux).toBe(500);
+    expect(derived.prefPct).toBe(-15);
+    expect(derived.aiStats).toEqual({
+      suggestions: 6,
+      accepted: 4,
+      adjusted: 1,
+      acceptanceRate: 80,
+    });
+  });
+
+  it("stays backward compatible with legacy snapshots without ai_* fields", () => {
+    const legacy = derive(makeState(), NOW);
+    expect(legacy.ai).toBe(true);
+    expect(legacy.aiAuto).toBe(true);
+    expect(legacy.aiStatus).toBe("active");
+    expect(legacy.aiReason).toBeNull();
+    expect(legacy.aiError).toBeNull();
+    expect(legacy.prefPct).toBe(0);
+    expect(legacy.aiStats.acceptanceRate).toBeNull();
+  });
 });
