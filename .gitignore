@@ -26,3 +26,7 @@ out/
 *.tsbuildinfo
 .env.local
 .env.*.local
+
+# Metric scripts: outputs from the SAMPLE data are never results
+tests/results/sample/
+__pycache__/
