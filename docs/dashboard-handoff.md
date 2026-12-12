@@ -165,4 +165,4 @@ SELECT node_id, to_timestamp(ts), lux, cct
 
 ---
 
-[← กลับไปที่ README](../README.md)
+[← กลับไปที่ README](../README.th.md)

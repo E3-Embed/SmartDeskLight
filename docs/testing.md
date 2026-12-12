@@ -15,4 +15,4 @@
 
 ---
 
-[← กลับไปที่ README](../README.md)
+[← กลับไปที่ README](../README.th.md)

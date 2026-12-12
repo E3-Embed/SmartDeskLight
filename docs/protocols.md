@@ -188,4 +188,4 @@ Dashboard ส่งคำสั่งทดสอบด้วย QoS 0 แบบ
 
 ---
 
-[← กลับไปที่ README](../README.md)
+[← กลับไปที่ README](../README.th.md)

@@ -42,4 +42,4 @@ ISR ของปุ่มหยุดและ callback ของ ESP-NOW ทำ
 
 ---
 
-[← กลับไปที่ README](../README.md)
+[← กลับไปที่ README](../README.th.md)
