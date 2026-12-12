@@ -1,240 +1,240 @@
 <div align="center">
 
-# 💡 SmartDeskLight
+# SmartDeskLight
 
-### โคมไฟโต๊ะอัจฉริยะ ปรับแสงตามการทำงานของคุณ
+**An ESP32-S3 desk lamp that measures the light actually landing on your desk<br>and shapes it with servo-driven optical filters, in a closed loop.**
 
-โคมไฟโต๊ะที่มี AI ช่วยเลือกสภาพแสง ปรับลักษณะแสงด้วยฟิลเตอร์ที่ขับด้วยเซอร์โว<br>และควบคุมแบบวงปิดจากค่าความสว่าง (lux) ที่ตกถึงโต๊ะจริง
-
-<br>
-
-[![บิลด์เฟิร์มแวร์](https://github.com/E3-Embed/SmartDeskLight/actions/workflows/build.yml/badge.svg)](https://github.com/E3-Embed/SmartDeskLight/actions/workflows/build.yml)
-![ESP32](https://img.shields.io/badge/ESP32-FreeRTOS-E7352C?logo=espressif&logoColor=white)
-![EMQX](https://img.shields.io/badge/cloud-EMQX%20(self--hosted)-16A34A)
+[![Firmware build](https://github.com/E3-Embed/SmartDeskLight/actions/workflows/build.yml/badge.svg)](https://github.com/E3-Embed/SmartDeskLight/actions/workflows/build.yml)
+![ESP32-S3](https://img.shields.io/badge/ESP32--S3-FreeRTOS-E7352C?logo=espressif&logoColor=white)
+![MQTT](https://img.shields.io/badge/MQTT-EMQX-16A34A)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**[สถาปัตยกรรม](#สถาปัตยกรรม)** · **[ลำดับการทำงาน](#ลำดับการทำงาน)** · **[หลักการทำงาน](#หลักการทำงาน)** · **[เริ่มต้นใช้งาน](#เริ่มต้นใช้งาน)** · **[เอกสาร](#เอกสาร)** · **[ทีม](#ทีม)** · **[Credits](#credits)**
+English · [ภาษาไทย](README.th.md)
 
 </div>
 
-<br>
+<p align="center">
+  <a href="https://youtu.be/hDxflkx5MWg"><img src="docs/images/demo-video-cover.jpg" width="820" alt="SmartDeskLight demo video, 4 minutes 5 seconds, on YouTube"></a>
+</p>
 
-## สถาปัตยกรรม
+<table>
+  <tr>
+    <td align="center" width="25%"><h3>±7 %</h3><sub>dead band around the target lux, measured on the desk</sub></td>
+    <td align="center" width="25%"><h3>200 ms</h3><sub>control loop period on the gateway</sub></td>
+    <td align="center" width="25%"><h3>411 / 411</h3><sub>ESP-NOW packets ACKed in a 5-minute hardware run</sub></td>
+    <td align="center" width="25%"><h3>3 filters</h3><sub>diffuser, warm (CTO) and ND, each on its own servo</sub></td>
+  </tr>
+</table>
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#0D1117", "primaryTextColor": "#E6EDF3", "textColor": "#C9D1D9", "lineColor": "#8B949E", "edgeLabelBackground": "#0D1117", "clusterBkg": "#161B22", "clusterBorder": "#30363D", "titleColor": "#E6EDF3"}, "flowchart": {"curve": "basis", "padding": 18, "nodeSpacing": 45, "rankSpacing": 55}}}%%
-flowchart TB
-  subgraph SYS["SmartDeskLight · สถาปัตยกรรมระบบ"]
-    direction TB
+## How it works
 
-    subgraph NODE["โหนดเซนเซอร์ · ESP32-S3"]
-      S["BH1750 · TCS34725 · PIR<br/>ความสว่าง · อุณหภูมิสี · การเคลื่อนไหว"]
-    end
+<table>
+  <tr>
+    <th width="33%">1 · Sense</th>
+    <th width="33%">2 · Decide</th>
+    <th width="33%">3 · Act</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/sensor-node.jpg" alt="Sensor node: ESP32-S3 on a breadboard with a TCS34725 colour sensor and an HC-SR501 PIR sensor"></td>
+    <td><img src="docs/images/gateway-assembly.jpg" alt="Lamp head with the 12 V LED and filter stack, wired to the gateway breadboard, buck converters and MOSFET driver"></td>
+    <td><img src="docs/images/filter-mechanism.jpg" alt="Three stacked filter frames, each swung in and out of the light path by its own servo through a gear pair"></td>
+  </tr>
+  <tr>
+    <td valign="top"><sub>A sensor node on the desk sends lux, colour temperature and motion to the gateway over ESP-NOW once a second.</sub></td>
+    <td valign="top"><sub>The gateway picks a lighting profile for the current activity, from an LLM when one is configured or from built-in rules, and clamps it to safe limits.</sub></td>
+    <td valign="top"><sub>Servos swing filters into the beam and the LED's PWM is trimmed until the desk reading settles inside the dead band.</sub></td>
+  </tr>
+</table>
 
-    subgraph GW["เกตเวย์ · ESP32-S3 · FreeRTOS"]
-      G1["VL53L0X · INA219<br/>SensorTask"]
-      G2["ControlTask<br/>EspNowRxTask"]
-      G3["CloudTask<br/>บัฟเฟอร์ออฟไลน์"]
-    end
+Most smart lamps change brightness and colour temperature at the LED and assume the result. SmartDeskLight closes the loop on the light that actually reaches the desk, so a change in daylight or room lighting gets corrected instead of ignored.
 
-    subgraph LAMP["โคมไฟ"]
-      L["ฟิลเตอร์เซอร์โว 3 ชุด<br/>+ LED PWM"]
-    end
+This was a five-person course project for Embedded Systems at Chulalongkorn University (CEDT, 2026), presented on 8 December 2026.
 
-    subgraph CLOUD["คลาวด์และบริการ"]
-      N["EMQX<br/>MQTT broker"]
-      DB[("PostgreSQL<br/>ประวัติจาก EMQX")]
-      W["เว็บแดชบอร์ด<br/>Next.js · SSE"]
-      A{{"OpenRouter<br/>LLM"}}
-      D["Discord"]
-    end
-  end
+### Profiles per activity
 
-  S -->|"ESP-NOW · ACK"| G2
-  G1 --> G2
-  G2 -->|"เซอร์โว · PWM"| L
-  L -.->|"แสงที่วัดได้"| S
-  G2 <--> G3
-  G3 <-->|"MQTTS 8883"| N
-  G3 <-->|"HTTPS"| A
-  G3 -->|"HTTPS webhook"| D
-  N -->|"rule engine"| DB
-  DB -->|"SQL · ประวัติ"| W
-  N <-->|"MQTT สด · @msg/sdl/cmd"| W
+| Activity | Target | Colour temperature | Filters in the beam |
+|---|:-:|:-:|---|
+| Reading | 500 lx | 4000 K | Diffuser |
+| Coding | 300 lx | 4500 K | Diffuser and ND, to cut glare on the screen |
+| Drawing | 700 lx | 5000 K | Diffuser |
 
-  classDef sense fill:#0F2747,stroke:#58A6FF,stroke-width:2px,color:#E6EDF3
-  classDef edge fill:#3A2A0B,stroke:#F0A93B,stroke-width:2px,color:#E6EDF3
-  classDef act fill:#3B1414,stroke:#FF6B6B,stroke-width:2px,color:#E6EDF3
-  classDef cloud fill:#0E2E1C,stroke:#3FB950,stroke-width:2px,color:#E6EDF3
-  classDef ai fill:#2A1A4A,stroke:#BC8CFF,stroke-width:2px,color:#E6EDF3
-  class S sense
-  class G1,G2,G3 edge
-  class L act
-  class N,DB,W,D cloud
-  class A ai
+These are the rule-based defaults in [`control.cpp`](firmware/gateway/src/control.cpp). Feedback such as "too bright" scales the target and is remembered per activity. When an LLM is configured, its profile replaces the defaults, but the target is always clamped to 200 to 750 lx before it reaches the hardware, and the rules take over whenever the model is unreachable.
 
-  style SYS fill:#0D1117,stroke:#30363D,stroke-width:1px,color:#E6EDF3
-  style NODE fill:#161B22,stroke:#1F6FEB,stroke-width:1.5px,color:#79C0FF
-  style GW fill:#161B22,stroke:#9E6A03,stroke-width:1.5px,color:#F0A93B
-  style LAMP fill:#161B22,stroke:#B62324,stroke-width:1.5px,color:#FF7B72
-  style CLOUD fill:#161B22,stroke:#238636,stroke-width:1.5px,color:#56D364
+## Highlights
 
-  linkStyle default stroke:#8B949E,stroke-width:1.5px,color:#C9D1D9
-  linkStyle 3 stroke:#FF6B6B,stroke-width:2px
-```
+- **Closed loop on measured light.** Every actuator change is checked by the BH1750 on the desk, not inferred from duty cycle. A proportional controller runs every 200 ms with a dead band, and servo moves are rate-limited.
+- **FreeRTOS gateway with a deliberate priority order.** Control and the stop button never wait on the network. TLS and HTTP run at the lowest priority, on core 0 away from the control tasks. Tasks talk only through queues, an event group and one state mutex. ISRs and ESP-NOW callbacks just enqueue and return.
+- **Reliable radio link.** ESP-NOW packets carry a sequence number and an ACK, are retried up to 3 times after a 100 ms timeout, and are de-duplicated at the gateway.
+- **Keeps working offline.** A ring buffer stores about 5 minutes of readings while MQTT is down and replays them on reconnect. Discord alerts go through an outbox that respects `Retry-After`.
+- **Register-level drivers written by the team** for the BH1750, TCS34725 and INA219, instead of vendor libraries.
+- **Fails safe.** The hardware stop button always wins. On a stop, or when the desk sensor goes quiet for 10 s, the filters fold out and the LED holds at a middle level.
+- **Secure cloud path.** Self-hosted EMQX over MQTTS on port 8883, with the broker certificate checked against a CA bundle only after NTP has set the clock. History goes to PostgreSQL through the EMQX rule engine.
 
-<sub>แผนภาพสถาปัตยกรรมแบบรายงาน (โหนด · เกตเวย์และงาน FreeRTOS · EMQX / PostgreSQL / OpenRouter / Discord): [`docs/architecture.png`](docs/architecture.png) · [SVG](docs/architecture.svg) · แก้ที่ [`docs/architecture.dot`](docs/architecture.dot) แล้ว render ใหม่ด้วย Graphviz</sub>
+## Architecture
 
-## ลำดับการทำงาน
+![SmartDeskLight system architecture](docs/architecture.png)
 
-การทำงานหนึ่งรอบของระบบ ตั้งแต่การวัดค่าจนถึงแสงบนโต๊ะที่ตรวจสอบแล้ว:
+<sub>Rendered from [`docs/architecture.dot`](docs/architecture.dot) with Graphviz. [SVG version](docs/architecture.svg).</sub>
+
+<details>
+<summary><b>One control cycle, step by step</b></summary>
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#0D1117", "actorBkg": "#161B22", "actorBorder": "#58A6FF", "actorTextColor": "#E6EDF3", "actorLineColor": "#30363D", "signalColor": "#8B949E", "signalTextColor": "#E6EDF3", "labelBoxBkgColor": "#161B22", "labelBoxBorderColor": "#30363D", "labelTextColor": "#E6EDF3", "loopTextColor": "#C9D1D9", "noteBkgColor": "#1F2A37", "noteBorderColor": "#30363D", "noteTextColor": "#C9D1D9", "activationBkgColor": "#3A2A0B", "activationBorderColor": "#F0A93B", "sequenceNumberColor": "#0D1117"}, "sequence": {"mirrorActors": false, "boxMargin": 8, "messageMargin": 38, "noteMargin": 10}}}%%
 sequenceDiagram
   autonumber
-  actor U as ผู้ใช้
-  participant N as โหนดเซนเซอร์
-  participant G as เกตเวย์
-  participant L as โคมไฟ
-  participant A as OpenRouter
+  actor U as User
+  participant N as Sensor node
+  participant G as Gateway
+  participant L as Lamp
+  participant A as LLM (OpenRouter)
   participant P as EMQX
-  participant W as แดชบอร์ด
+  participant W as Dashboard
 
-  rect rgb(18, 23, 30)
-    Note over N,G: ตรวจวัด — ทุกวินาที
-    N->>G: Telemetry { node_id, seq, lux, cct }
-    G-->>N: ACK { seq }
-    opt ไม่ได้รับ ACK ภายใน 100 ms
-      N->>G: ส่งซ้ำ (สูงสุด 3 ครั้ง)
-    end
-    opt ครบรอบ heartbeat 2 วินาที
-      N->>G: Heartbeat { seq, pir_present, ... }
-      G-->>N: ACK { seq }
-    end
-    G->>P: MQTTS publish (telemetry + state)
-    P-->>W: ค่าสด (MQTT → SSE) · EMQX บันทึกลง PostgreSQL
+  Note over N,G: Sense, every second
+  N->>G: Telemetry {node_id, seq, lux, cct}
+  G-->>N: ACK {seq}
+  opt no ACK within 100 ms
+    N->>G: Retry (up to 3 times)
+  end
+  G->>P: MQTTS publish (telemetry + state)
+  P-->>W: Live values over SSE, history to PostgreSQL
+
+  Note over U,G: Decide, on activity change, feedback or every 5 min
+  U->>W: Pick activity / "too bright"
+  W->>P: @msg/sdl/cmd
+  P->>G: @msg/sdl/cmd
+  G->>A: HTTPS context (lux, cct, presence, feedback)
+  A-->>G: {target_lux, target_cct, filters[3]}
+  G->>G: Clamp values, rate-limit servo moves
+
+  Note over N,L: Act and verify, closed loop
+  G->>L: Servo angles + LED PWM
+  L-->>N: Light on the desk
+  N->>G: New lux reading
+  alt error within ±7 %
+    G->>G: Hold
+  else still off target
+    G->>L: Trim PWM
   end
 
-  rect rgb(22, 27, 34)
-    Note over U,W: ตัดสินใจ — เมื่อเปลี่ยนกิจกรรม มี feedback หรือทุก 5 นาที
-    U->>W: เลือกกิจกรรม / "สว่างเกินไป"
-    W->>P: @msg/sdl/cmd
-    P->>G: @msg/sdl/cmd
-    activate G
-    G->>A: HTTPS ส่งบริบท (lux, cct, presence, feedback)
-    A-->>G: { target_lux, target_cct, filters[3] }
-    G->>G: จำกัดช่วงค่า และจำกัดความถี่การขยับเซอร์โว
-    deactivate G
-  end
-
-  rect rgb(18, 23, 30)
-    Note over N,L: สั่งงานและตรวจสอบ — วงปิด
-    G->>L: มุมเซอร์โว + PWM
-    L-->>N: แสงที่ตกบนโต๊ะ
-    N->>G: ค่า lux ใหม่
-    alt ค่าคลาดเคลื่อนอยู่ในเกณฑ์
-      G->>G: คงค่าเดิม
-    else ยังไม่ถึงค่าเป้าหมาย
-      G->>L: ปรับ PWM อย่างละเอียด
-    end
-  end
-
-  rect rgb(22, 27, 34)
-    Note over G,P: การรับมือเมื่อเกิดปัญหา
-    alt เชื่อมต่อคลาวด์ไม่ได้
-      G->>G: เก็บข้อมูลในบัฟเฟอร์ แล้วส่งต่อเมื่อเชื่อมต่อได้
-    else กดปุ่มหยุด หรือเซนเซอร์ขัดข้อง
-      G->>L: สถานะปลอดภัย (พับฟิลเตอร์ออก, LED ระดับกลาง)
-      G->>P: @msg/sdl/alert
-      Note right of G: ส่ง Discord webhook (HTTPS) โดยตรงด้วย
-    end
+  Note over G,P: Faults
+  alt cloud unreachable
+    G->>G: Buffer, replay on reconnect
+  else stop button or sensor lost
+    G->>L: Safe state (filters out, LED mid level)
+    G->>P: @msg/sdl/alert + Discord webhook
   end
 ```
 
-## จุดเด่น
+</details>
 
-- **ปรับลักษณะแสง ไม่ใช่แค่ความสว่าง** — ฟิลเตอร์ diffuser, ND และ warm/CTO พับเข้า-ออกด้วยเซอร์โว 3 ตัว
-- **ควบคุมแบบวงปิด** — ทุกการเปลี่ยนแปลงถูกวัดซ้ำบนโต๊ะ (BH1750 วัด lux, TCS34725 วัดสี)
-- **เรียนรู้ความชอบของผู้ใช้** — LLM เสนอโปรไฟล์แสงตามกิจกรรม และปรับตาม feedback *สว่างเกินไป / มืดเกินไป*
-- **ออกแบบให้ทำงานต่อได้เสมอ** — ESP-NOW พร้อม ACK/ส่งซ้ำ, เก็บข้อมูลไว้ส่งทีหลังเมื่อออฟไลน์, มีโปรไฟล์ตามกฎสำรองเมื่อ AI ใช้ไม่ได้
+## Hardware
 
-## หลักการทำงาน
+| Part | Where | Role |
+|---|---|---|
+| ESP32-S3 DevKitC-1 ×2 | Node, gateway | Microcontrollers |
+| BH1750 | Node | Desk illuminance (lux), feedback for the control loop |
+| TCS34725 | Node | RGBC, converted to colour temperature |
+| HC-SR501 PIR | Node | Motion at the desk |
+| VL53L0X | Gateway | Time-of-flight distance, combined with PIR for presence |
+| INA219 | Gateway | High-side voltage, current and power of the LED branch |
+| SG90 / MG90S servo ×3 | Gateway | Swing the diffuser, warm (CTO) and ND filters |
+| 12 V LED module + MOSFET driver | Gateway | Light source, dimmed with 1 kHz PWM |
 
-| | ขั้นตอน | สิ่งที่เกิดขึ้น |
-|:-:|---|---|
-| 1 | **ตรวจวัด** | โหนดเซนเซอร์วัดความสว่างและสีบนโต๊ะ ส่วนเกตเวย์อ่านค่าการมีคนอยู่ ระยะห่าง และกำลังไฟของโคม |
-| 2 | **ตัดสินใจ** | เกตเวย์ส่งบริบทให้ AI แล้วได้ค่าเป้าหมาย lux อุณหภูมิสี และชุดฟิลเตอร์กลับมา |
-| 3 | **สั่งงาน** | งานควบคุมใน FreeRTOS ขยับเซอร์โวฟิลเตอร์และปรับ LED ด้วย PWM |
-| 4 | **ตรวจสอบ** | วัดแสงใหม่อีกครั้ง แล้วลูปควบคุมแก้ค่าคลาดเคลื่อนที่เหลือ |
+Full bill of materials, pinout, power budget and safety notes are in [`docs/hardware.md`](docs/hardware.md). Schematics are written in [tscircuit](https://tscircuit.com) and checked with ERC/DRC: [gateway](hardware/gateway/outputs/gateway-schematic.svg) and [sensor node](hardware/sensor_node/outputs/sensor-schematic.svg).
 
-## เริ่มต้นใช้งาน
+## Firmware
+
+Gateway tasks, created in [`firmware/gateway/src/main.cpp`](firmware/gateway/src/main.cpp):
+
+| Task | Priority | Core | Job |
+|---|:-:|:-:|---|
+| `ControlTask` | 4 | 1 | Stop button and safe state, filter and PWM control every 200 ms |
+| `EspNowRxTask` | 3 | 1 | Drain the radio queue, de-duplicate on `(node_id, seq)`, track nodes |
+| `SensorTask` | 2 | 1 | Read VL53L0X and INA219 every 200 ms, re-init sensors that drop off the bus |
+| `CloudTask` | 1 | 0 | Wi-Fi, NTP, MQTTS, store-and-forward, dashboard commands, alerts |
+| `StatusLedTask` | 1 | 1 | On-board RGB LED shows link and safety state |
+| `lighting-ai` | 1 | 0 | Spawned by `CloudTask` so a slow LLM call never blocks MQTT |
+
+The reasoning behind each priority, the queue map and the control law are in [`firmware/gateway/README.md`](firmware/gateway/README.md) and [`docs/firmware.md`](docs/firmware.md).
+
+## Verified results
+
+Only numbers backed by a log or CI run in this repository are listed here.
+
+| What | Result | Source |
+|---|---|---|
+| ESP-NOW delivery, node to gateway | 411/411 packets ACKed over about 5 minutes (178/178 over 150 s in an earlier run) | [`tests/sensor_node_hardware.md`](tests/sensor_node_hardware.md) |
+| Gateway firmware footprint | RAM 60,092 B (18.3 %), flash 1,059,801 B (31.7 %) | CI build, 7 Dec 2026 |
+| Sensor node firmware footprint | RAM 43,744 B (13.3 %), flash 710,009 B (21.2 %) | CI build, 7 Dec 2026 |
+| Host tests | Node drivers and radio link on Arduino core 2.x and 3.x mocks, gateway AI logic and alert outbox on C++11 and C++14, dashboard unit tests (Vitest). All pass in CI. | [`.github/workflows`](.github/workflows) |
+
+The link test turned up a real problem along the way. With the gateway powered through a weak USB cable, ACKs dropped to about 33 of 87 in 30 s. Moving it to a proper supply brought delivery back to 100 %.
+
+## Repository layout
+
+```text
+firmware/
+  gateway/        ESP32-S3 gateway: FreeRTOS tasks, control loop, MQTTS, LLM client
+  sensor_node/    ESP32-S3 desk node: BH1750 / TCS34725 / PIR drivers, ESP-NOW link
+  common/         Packet definitions shared by both boards
+hardware/         tscircuit schematics, PCB layouts and ERC/DRC results
+dashboard/        Next.js web app for live values and commands
+infra/            Self-hosted EMQX and TLS reverse proxy (Docker Compose)
+tests/            Host tests, hardware test logs, metric scripts for PostgreSQL data
+docs/             Architecture, protocols, hardware, firmware and test plan
+```
+
+## Getting started
+
+You need [PlatformIO](https://platformio.org/), two ESP32-S3 DevKitC-1 boards and an MQTT broker (the project runs its own EMQX from [`infra/`](infra/)).
 
 ```bash
 git clone https://github.com/E3-Embed/SmartDeskLight.git && cd SmartDeskLight
-cp firmware/gateway/include/secrets.example.h firmware/gateway/include/secrets.h   # ใส่คีย์ของคุณ
+cp firmware/gateway/include/secrets.example.h firmware/gateway/include/secrets.h   # Wi-Fi, MQTT, optional OPENROUTER_API_KEY
 pio run -d firmware/gateway -t upload
 pio run -d firmware/sensor_node -t upload
 ```
 
-ต้องมี [PlatformIO](https://platformio.org/), บอร์ด ESP32-S3 DevKitC-1 สองบอร์ด และบรอคเกอร์ MQTT (โปรเจกต์ใช้ EMQX ที่รันเองจาก `infra/`) ส่วน AI ใช้ OpenRouter (ใส่ `OPENROUTER_API_KEY` ใน `secrets.h` ได้ ถ้าไม่ใส่จะใช้โปรไฟล์ตามกฎในเครื่อง) — ดูรายละเอียดในเอกสารด้านล่าง
+Without an OpenRouter key the gateway uses its built-in rule-based profiles.
 
-แดชบอร์ด (ต้องมี Node.js และ pnpm):
+## Documentation
 
-```bash
-cd dashboard && cp .env.example .env.local   # ตั้ง SOURCE=mqtt, บัญชี MQTT และ DATABASE_URL
-pnpm install && pnpm dev                      # http://localhost:3000
-```
+The detailed docs are written in Thai.
 
-## เอกสาร
-
-| เอกสาร | เนื้อหา |
+| Document | Contents |
 |---|---|
-| [ฮาร์ดแวร์](docs/hardware.md) | รายการอุปกรณ์ ผังขา ไฟเลี้ยง และความปลอดภัย |
-| [โปรโตคอล](docs/protocols.md) | แพ็กเก็ต ESP-NOW, topic ของ MQTT, คำขอและคำตอบของ AI |
-| [เฟิร์มแวร์](docs/firmware.md) | งาน FreeRTOS และหัวข้อ Embedded Engineering Depth |
-| [การทดสอบ](docs/testing.md) | ตัวชี้วัด วิธีทดสอบ และผลลัพธ์ |
-| [แดชบอร์ด](dashboard/README.md) | เว็บแดชบอร์ด Next.js: การตั้งค่า MQTT / PostgreSQL, คำสั่งที่ใช้บ่อย และการ deploy |
-| [การเชื่อมแดชบอร์ด](docs/dashboard-handoff.md) | topic, payload, ตาราง PostgreSQL และ query ที่แดชบอร์ดใช้ |
-| [ฐานข้อมูล](dashboard/db/schema.sql) | ตารางที่ EMQX PostgreSQL connector เขียน (แดชบอร์ดอ่านอย่างเดียว) |
-| [โครงสร้างพื้นฐาน](infra/docker-compose.yml) | EMQX ที่รันเอง + NPMplus (TLS พอร์ต 8883) |
-| [แนวทางการร่วมพัฒนา](CONTRIBUTING.md) | การตั้งชื่อ branch รูปแบบ commit และนโยบายข้อมูลลับ |
+| [Hardware](docs/hardware.md) | Bill of materials, pinout, power and safety |
+| [Protocols](docs/protocols.md) | ESP-NOW packets, MQTT topics, LLM request and response |
+| [Firmware](docs/firmware.md) | FreeRTOS tasks and embedded engineering depth |
+| [Testing](docs/testing.md) | Metrics and how each one is measured |
+| [Contributing](CONTRIBUTING.md) | Branch names, commit style, secrets policy |
 
-## ทีม
+## Team
 
-| สมาชิก | บทบาท |
-|---|---|
-| **รชาทัช บุญพัฒน์** · 6833230421 | สถาปนิกระบบและผู้รวมระบบ |
-| **ฐากูร นันตสุวรรณ** · 6833060021 | นักพัฒนาระบบฝังตัว — โหนดเซนเซอร์ |
-| **นรินธร ยางงาม** · 6833136121 | นักพัฒนาระบบฝังตัว — เกตเวย์และคลาวด์ |
-| **ปุณยวีร์ พัฒนประดิษฐ์** · 6833170421 | นักพัฒนา UI/UX และแดชบอร์ด |
-| **กษิดิศ ประจงการ** · 6833008521 | ผู้จัดการโครงการและหัวหน้าฝ่ายทดสอบ |
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/rbunpat"><img src="https://github.com/rbunpat.png?size=120" width="72" alt=""><br><sub><b>รชาทัช บุญพัฒน์</b></sub></a></td>
+    <td align="center"><a href="https://github.com/thagul2550"><img src="https://github.com/thagul2550.png?size=120" width="72" alt=""><br><sub><b>ฐากูร นันตสุวรรณ</b></sub></a></td>
+    <td align="center"><a href="https://github.com/fournarin"><img src="https://github.com/fournarin.png?size=120" width="72" alt=""><br><sub><b>นรินธร ยางงาม</b></sub></a></td>
+    <td align="center"><a href="https://github.com/UnknowG999"><img src="https://github.com/UnknowG999.png?size=120" width="72" alt=""><br><sub><b>ปุณยวีร์ พัฒนประดิษฐ์</b></sub></a></td>
+    <td align="center"><a href="https://github.com/LaPlusZ"><img src="https://github.com/LaPlusZ.png?size=120" width="72" alt=""><br><sub><b>กษิดิศ ประจงการ</b></sub></a></td>
+  </tr>
+</table>
 
-## Credits
+## Acknowledgements
 
-เฟิร์มแวร์ใช้ไลบรารีภายนอกต่อไปนี้ (ระบุใน `lib_deps` ของ `platformio.ini`) ขอขอบคุณผู้พัฒนาทุกท่าน
+Firmware dependencies, declared in each `platformio.ini`:
 
-| ไลบรารี | ผู้พัฒนา | ใช้ที่ | ใช้ทำอะไร | สัญญาอนุญาต |
-|---|---|---|---|---|
-| [PubSubClient](https://github.com/knolleary/pubsubclient) `^2.8` | Nick O'Leary | เกตเวย์ | MQTT client สำหรับเชื่อม EMQX ผ่าน MQTTS | MIT |
-| [ArduinoJson](https://github.com/bblanchon/ArduinoJson) `^7.0.0` | Benoît Blanchon | เกตเวย์ | สร้างและแปลง JSON ของ MQTT payload และคำขอ/คำตอบ OpenRouter | MIT |
-| [VL53L0X](https://github.com/pololu/vl53l0x-arduino) `^1.3.1` | Pololu | เกตเวย์ | อ่านระยะจากเซนเซอร์ ToF VL53L0X | ดู `LICENSE.txt` ของไลบรารี (Pololu และส่วนที่มาจาก ST API) |
-| [Adafruit NeoPixel](https://github.com/adafruit/Adafruit_NeoPixel) `^1.12.0` | Adafruit | เกตเวย์ และโหนด | ขับ LED RGB WS2812 บนบอร์ดเพื่อแสดงสถานะ | LGPL-3.0 |
+| Library | Author | Used for | License |
+|---|---|---|---|
+| [PubSubClient](https://github.com/knolleary/pubsubclient) | Nick O'Leary | MQTT client on the gateway | MIT |
+| [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | Benoît Blanchon | MQTT payloads and LLM request/response | MIT |
+| [VL53L0X](https://github.com/pololu/vl53l0x-arduino) | Pololu | Time-of-flight sensor | See the library's `LICENSE.txt` |
+| [Adafruit NeoPixel](https://github.com/adafruit/Adafruit_NeoPixel) | Adafruit | On-board status LED | LGPL-3.0 |
 
-- ไดรเวอร์ BH1750, TCS34725 และ INA219 เป็นไดรเวอร์ระดับรีจิสเตอร์ที่ทีมเขียนเอง (E8) ไม่ได้ใช้ไลบรารีของผู้ผลิตโมดูล
-  สูตรประมาณอุณหภูมิสีของ TCS34725 อ้างอิงวิธี DN40 ของ ams และ [Adafruit_TCS34725](https://github.com/adafruit/Adafruit_TCS34725)
-- เฟิร์มแวร์บิลด์บน [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) ของ Espressif ผ่าน PlatformIO (`platformio/espressif32`)
-- ไลบรารีของแดชบอร์ดดูได้ใน [`dashboard/package.json`](dashboard/package.json)
+The TCS34725 colour-temperature estimate follows ams application note DN40 and [Adafruit_TCS34725](https://github.com/adafruit/Adafruit_TCS34725). Firmware is built on Espressif's [Arduino core for ESP32](https://github.com/espressif/arduino-esp32). Dashboard dependencies are listed in [`dashboard/package.json`](dashboard/package.json).
 
-## สถานะ
+## License
 
-- [x] ข้อเสนอโครงงาน สถาปัตยกรรม และ CI — *30 ต.ค. 2026*
-- [ ] ข้อมูลไหลครบวงจร: โหนด → เกตเวย์ → คลาวด์ → แดชบอร์ด — *20 พ.ย. 2026*
-- [ ] เดโมรอบสุดท้าย รายงาน และวิดีโอ — *8 ธ.ค. 2026*
-
-<br>
-
-<div align="center">
-<sub>โครงงานรายวิชา Embedded System (CEDT) ปี 2026 · จุฬาลงกรณ์มหาวิทยาลัย<br>
-เครื่องมือ AI ที่ใช้: Claude (แก้ไขข้อเสนอโครงงาน, โครงสร้าง repo, เอกสาร, ไดอะแกรม), GitHub Copilot (ข้อความ commit) · <a href="LICENSE">สัญญาอนุญาต MIT</a></sub>
-</div>
+[MIT](LICENSE) © 2026 SmartDeskLight team (E3-Embed)
