@@ -44,109 +44,59 @@ Give the gateway an OpenRouter key and an LLM picks the profile instead, from th
 
 ```mermaid
 flowchart LR
-  N["sensor node on the desk<br>BH1750 · TCS34725 · PIR"] -- "ESP-NOW, once a second<br>sequence number + ACK" --> G["gateway in the lamp<br>ESP32-S3 · FreeRTOS"]
-  G --> Q{"desk reading within<br>±7 % of the target?"}
-  Q -- "yes" --> H["hold"]
-  Q -- "no" --> A["trim the LED PWM<br>swing filters if needed"]
-  A --> L["light on the desk"]
-  H --> L
-  L -- "measured again" --> N
+  N["Sensor node on the desk<br>BH1750 · TCS34725 · PIR"]
+  G["Gateway in the lamp<br>ESP32-S3 · FreeRTOS"]
+  L["LED + 3 servo filters<br>diffuser · warm · ND"]
+  E["EMQX broker"]
+  P[("PostgreSQL")]
+  W["Web dashboard"]
+  D["Discord alerts"]
+
+  N -- "ESP-NOW, every second" --> G
+  G -- "PWM and servo pulses" --> L
+  L -. "light on the desk" .-> N
+  G <-- "MQTT over TLS" --> E
+  E --> P
+  E <--> W
+  G -- "webhook" --> D
+
+  classDef lamp fill:#fbe9d7,stroke:#c2703d,color:#3b2414
+  classDef cloud fill:#e7f0dc,stroke:#5f8c38,color:#24361a
+  classDef alert fill:#fdf1d6,stroke:#e5a23d,color:#3d2c0c
+  class N,G,L lamp
+  class E,P,W cloud
+  class D alert
 ```
 
-Every 200 ms the gateway's `ControlTask` takes the latest lux from the desk and nudges the LED with a proportional step, `pwm += clamp(0.08 × (target − lux), ±12)`, so the light eases toward the target instead of jumping. Filters follow the profile, and the ND filter also steps in or out by itself when the LED is already at 0 % or 100 % and the desk is still too bright or too dark. Each servo is limited to 10 µs of pulse change every 20 ms, which keeps the swing smooth.
+Every 200 ms the gateway takes the latest lux from the desk and nudges the LED with a proportional step, `pwm += clamp(0.08 × (target − lux), ±12)`, so the light eases toward the target instead of jumping. It holds once the reading is within 7 %. Filters follow the profile, and the ND filter also steps in or out by itself when the LED is already at 0 % or 100 % and the desk is still too bright or too dark.
 
 The reading that closes the loop comes from the desk, not from the LED's duty cycle. If daylight fades or someone switches on the room light, the lamp sees it and corrects.
 
-## Where the data goes
+## Under the hood
 
-```mermaid
-flowchart LR
-  subgraph desk["on the desk"]
-    N["sensor node"]
-  end
-  subgraph lamp["in the lamp"]
-    G["gateway"]
-    L["LED + 3 servo filters"]
-    S["VL53L0X · INA219"]
-  end
-  subgraph cloud["self-hosted"]
-    E["EMQX broker"]
-    P[("PostgreSQL")]
-    W["web dashboard"]
-  end
-  N -- "ESP-NOW" --> G
-  S --> G
-  G -- "PWM, servo pulses" --> L
-  G <-- "MQTTS :8883" --> E
-  E -- "rule engine" --> P
-  E <--> W
-  G -- "HTTPS" --> AI["OpenRouter LLM<br>optional"]
-  G -- "HTTPS webhook" --> D["Discord alerts"]
-```
+**Tasks.** The gateway runs six FreeRTOS tasks, and the rule behind the priorities is that safety and control never wait on the network.
 
-The gateway checks the broker's certificate against the CA bundle built into the ESP32 core, and it waits for NTP before opening any TLS connection, because the certificate check needs the right date. There is no `setInsecure()` in a normal build.
+| Task | Core | Priority | Job |
+| --- | :-: | :-: | --- |
+| `ControlTask` | 1 | 4 | safe state, 200 ms control loop, servos |
+| `EspNowRxTask` | 1 | 3 | takes packets off the radio queue, drops duplicates |
+| `SensorTask` | 1 | 2 | VL53L0X distance and INA219 power every 200 ms |
+| `StatusLedTask` | 1 | 1 | status LED |
+| `CloudTask` | 0 | 1 | Wi-Fi, NTP, MQTTS, Discord alerts |
+| `lighting-ai` | 0 | 1 | optional LLM request, so a slow answer can't hold up MQTT |
 
-## Inside the gateway
+The stop-button ISR and the ESP-NOW callback only push to a queue and return. The full queue map is in [`firmware/gateway/README.md`](firmware/gateway/README.md).
 
-```mermaid
-flowchart TB
-  BTN(["stop button ISR"]) -- "qControl" --> C
-  CB(["ESP-NOW receive callback"]) -- "qTelemetry · qNodeSys" --> R
-  subgraph core1["core 1"]
-    C["ControlTask · priority 4<br>safe state, 200 ms loop"]
-    R["EspNowRxTask · priority 3<br>drop duplicates on node_id + seq"]
-    S["SensorTask · priority 2<br>VL53L0X, INA219 every 200 ms"]
-    LED["StatusLedTask · priority 1"]
-  end
-  subgraph core0["core 0"]
-    CL["CloudTask · priority 1<br>Wi-Fi, NTP, MQTTS, alerts"]
-    AI["lighting-ai · priority 1<br>LLM request over HTTPS"]
-  end
-  R -- "qCloud · qCloudSys" --> CL
-  CL -- "qControl: mode, feedback, AI profile" --> C
-  CL -. "starts" .-> AI
-  C -- "qAlerts" --> CL
-  S -- "qAlerts" --> CL
-```
+**Radio link.** Every packet carries a sequence number. The node waits 100 ms for an ACK and retries up to 3 times, and the gateway drops any `(node_id, seq)` it has already seen. The node finds the gateway on its own by sending heartbeats on channels 1 to 13 until one answers. If the broker is down, the gateway keeps up to 300 readings (about 5 minutes) and sends them in order when it reconnects.
 
-The priorities follow one rule: safety and control never wait on the network. TLS handshakes and HTTP calls can block for seconds, so they run at the lowest priority on core 0, and the LLM call gets a task of its own so a slow answer can't hold up MQTT. The ISR and the radio callback only push to a queue and return. Shared state sits behind a single mutex, and an event group tells the other tasks when Wi-Fi and MQTT are up. The full queue map and the reasoning are in [`firmware/gateway/README.md`](firmware/gateway/README.md).
+**Security.** The gateway checks the broker's certificate against the CA bundle built into the ESP32 core and waits for NTP before any TLS connection, since the check needs the right date. There is no `setInsecure()` in a normal build.
 
-## A radio link that doesn't lose readings
+**When something goes wrong.**
 
-```mermaid
-sequenceDiagram
-  participant N as Sensor node
-  participant G as Gateway
-  participant B as EMQX
-  N->>G: telemetry {node_id, seq, lux, cct}
-  G-->>N: ACK {seq}
-  Note over N: no ACK after 100 ms?<br>send again, up to 3 times
-  G->>G: seen this (node_id, seq)? drop it
-  G->>B: publish over MQTTS
-  Note over G,B: broker unreachable?<br>keep up to 300 readings (about 5 min)<br>and send them in order on reconnect
-```
-
-The node doesn't need the gateway's MAC address or Wi-Fi channel ahead of time. It sends heartbeats on channels 1 to 13 until a gateway answers, learns its address from the ACK, switches to unicast, and starts scanning again if the gateway goes quiet for 15 s.
-
-## When something goes wrong
-
-```mermaid
-stateDiagram-v2
-  direction LR
-  state "tracking the target" as Tracking
-  state "safe state<br>filters out, LED at half" as Safe
-  state "sensor lost<br>filters out, LED at half" as Lost
-  state "nobody at the desk<br>LED off" as Away
-  [*] --> Tracking
-  Tracking --> Safe: stop button
-  Safe --> Tracking: stop button again
-  Tracking --> Lost: no lux from the desk for 10 s
-  Lost --> Tracking: a fresh reading arrives
-  Tracking --> Away: no motion and nothing within 30 cm for 5 min
-  Away --> Tracking: someone sits down
-```
-
-The hardware stop button always wins, including over manual servo commands sent from the serial console. Each fault raises an alert on MQTT and in Discord, and the alert outbox respects Discord's `Retry-After` so a burst of faults doesn't get the webhook rate-limited.
+- **Stop button:** filters out, LED at half. It overrides everything, including servo commands from the serial console, until pressed again.
+- **No reading from the desk for 10 s:** the same safe light until a fresh reading arrives.
+- **Nobody at the desk for 5 minutes** (no motion and nothing within 30 cm): the LED turns off.
+- **Every fault** is published on MQTT and posted to Discord. The alert outbox respects Discord's `Retry-After`, so a burst of faults doesn't get the webhook rate-limited.
 
 ## Measured, not guessed
 
