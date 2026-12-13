@@ -21,22 +21,9 @@
 
 <br>
 
-<p align="center">
-  <a href="https://youtu.be/hDxflkx5MWg"><img src="docs/images/demo-video-cover.jpg" width="820" alt="วิดีโอเดโม SmartDeskLight ความยาว 4 นาที 5 วินาที บน YouTube"></a>
-</p>
+<p align="center"><img src="docs/images/demo.gif" width="600" alt="คลิปสาธิตแบบเร่งความเร็ว: กดเปิดฟิลเตอร์จากแดชบอร์ดแล้วค่าแสงบนโต๊ะลดลง ค่าที่วัดได้เปลี่ยนตามมือที่ขยับใกล้โคมไฟ ภาพใกล้ของกรอบฟิลเตอร์ และเมื่อกดปุ่มหยุด แดชบอร์ดขึ้น Safety stop พร้อมส่งแจ้งเตือนเข้า Discord"></p>
 
-<table>
-  <tr>
-    <td width="33%"><img src="docs/images/gateway-assembly.jpg" alt="หัวโคมพร้อม LED 12 V และชุดฟิลเตอร์ ต่อกับเกตเวย์บนเบรดบอร์ด"></td>
-    <td width="33%"><img src="docs/images/filter-mechanism.jpg" alt="กรอบฟิลเตอร์ 3 ชั้น แต่ละชั้นขยับด้วยเซอร์โวผ่านเฟือง"></td>
-    <td width="33%"><img src="docs/images/sensor-node.jpg" alt="โหนดเซนเซอร์ ESP32-S3 กับ TCS34725 และ PIR"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>หัวโคมและวงจรเกตเวย์</sub></td>
-    <td align="center"><sub>ชุดฟิลเตอร์ diffuser, warm (CTO) และ ND</sub></td>
-    <td align="center"><sub>โหนดเซนเซอร์ BH1750, TCS34725 และ PIR</sub></td>
-  </tr>
-</table>
+<p align="center"><a href="https://youtu.be/hDxflkx5MWg"><b>ดูวิดีโอนำเสนอ 4 นาทีบน YouTube</b></a></p>
 
 ## สถาปัตยกรรม
 
